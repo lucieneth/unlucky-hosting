@@ -200,8 +200,9 @@ async function registerWeb(fastify: FastifyInstance): Promise<void> {
     });
   }
   // Addresses of pages exist only in the browser, so all of them get the same file.
+  // An address can end like a file (/servers/smp-1.21), so the browser's wish for a page decides.
   fastify.setNotFoundHandler((request, reply) => {
-    const isPage = request.method === 'GET' && !request.url.startsWith('/api/') && !/\.\w+$/.test(request.url.split('?')[0]!);
+    const isPage = request.method === 'GET' && !request.url.startsWith('/api/') && request.headers.accept?.includes('text/html');
     if (built && isPage) return reply.header('cache-control', 'no-cache').sendFile('index.html');
     const { status, code, message } = notFound();
     return sendError(reply, status, { code, message });

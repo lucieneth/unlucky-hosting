@@ -141,6 +141,10 @@ describe('settings', () => {
     expect((await get('plimbus')).name).toBe('Plimbus');
     expect((await app.admin('PATCH', '/servers/plimbus/settings', { properties: { motd: 'x' } })).body.name).toBe('Plimbus');
     expect(read('plimbus', 'server.properties')).toContain('motd=x\n');
+
+    const twoLines = await app.admin('PATCH', '/servers/plimbus/settings', { properties: { motd: 'One\nTwo' } });
+    expect(twoLines.body.properties.motd).toBe('One\nTwo');
+    expect(read('plimbus', 'server.properties')).toContain('motd=One\\nTwo\n');
   });
 
   test('changes on a running server wait for the next start', async () => {

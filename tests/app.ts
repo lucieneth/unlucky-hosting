@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { InjectOptions } from 'fastify';
 import { createApp, type App } from '../src/server/app.ts';
@@ -6,8 +6,7 @@ import type { Grant } from '../src/shared/api.ts';
 import { loadConfig, type AppConfig } from '../src/supervisor/config.ts';
 import type { HostMemory } from '../src/supervisor/memory.ts';
 import { Supervisor } from '../src/supervisor/supervisor.ts';
-import { FAKE_SERVER, tempDir, waitFor, writeFakeServer, type FakeServerOptions } from './helpers.ts';
-import { makeZip } from './zip.ts';
+import { FAKE_SERVER, reservePorts, tempDir, waitFor, writeServerFolder, type FakeServerOptions } from './helpers.ts';
 
 /** Downloaded once and checked by the application itself. */
 const RESTIC_CACHE = path.resolve(import.meta.dirname, `../.dev/test-tools-${process.platform}`);
@@ -55,8 +54,7 @@ export const tokenOf = (answer: Answer) => /uh_session=([^;]+)/.exec(String(answ
 /** The whole application in one process, with the fake server in place of Java. */
 export async function startTestApp(): Promise<TestApp> {
   const temp = tempDir();
-  // Every test process has its own hundred of ports. Windows reserves some ranges from 27 860 up.
-  const firstPort = 20_000 + (Number(process.env['VITEST_POOL_ID'] ?? 0) % 70) * 100 + Math.floor(Math.random() * 10) * 10;
+  const firstPort = await reservePorts();
   const config = loadConfig({
     UH_DEV: '1',
     DATA_DIR: path.join(temp.dir, 'data'),
@@ -117,13 +115,7 @@ export async function startTestApp(): Promise<TestApp> {
 
   test.folder = (id, options = {}) => {
     const dir = path.join(config.serversDir, id);
-    writeFakeServer(dir, { port: firstPort, ...options });
-    const versionInfo = JSON.stringify({ id: '26.4.1', name: '26.4.1', java_version: 25, world_version: 4700 });
-    const jar = makeZip([
-      { name: 'META-INF/MANIFEST.MF', content: 'Manifest-Version: 1.0\r\nMain-Class: net.minecraft.bundler.Main\r\n' },
-      { name: 'version.json', content: versionInfo },
-    ]);
-    writeFileSync(path.join(dir, 'server.jar'), jar);
+    writeServerFolder(dir, { port: firstPort, ...options });
     return dir;
   };
   test.importServer = async (id, options = {}, body = {}) => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BackupOverview, CreateBackupBody, DeletedServerBackup, DeleteServerBody, Empty, JobStarted, RestoreBody, Schedule, ScheduleBody } from '../../shared/api.ts';
+import { formatDateIn } from '../../shared/dates.ts';
 import { badRequest, notFound } from '../errors.ts';
 import type { Api } from '../http.ts';
 import { record, type Services } from '../services.ts';
@@ -25,7 +26,7 @@ export function backupRoutes(api: Api, services: Services): void {
       const backup = backups.find(ctx.serverId, ctx.params['backup']!);
       const jobId = restores.restore(ctx.serverId, backup.id, ctx.body.scope);
       const what = ctx.body.scope === 'world' ? 'the world' : 'the whole server';
-      record(services, ctx.user, ctx.serverId, 'backup.restore', `Restored ${what} from the backup of ${new Date(backup.createdAt).toISOString()}`);
+      record(services, ctx.user, ctx.serverId, 'backup.restore', `Restored ${what} from the backup of ${formatDateIn(services.config.timeZone, backup.createdAt)}`);
       return { jobId };
     },
   );

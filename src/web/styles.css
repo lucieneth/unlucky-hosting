@@ -1,0 +1,120 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/nunito/wght.css';
+
+@font-face {
+  font-family: 'Monocraft';
+  src: url('./fonts/Monocraft.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Roboto Mono';
+  src: url('./fonts/RobotoMono-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
+@theme {
+  --color-page: #11182e;
+  --color-side: #0d1326;
+  --color-panel: #202b4a;
+  --color-raised: #2b385d;
+  --color-raised-hover: #374c77;
+  --color-line: #3b4d77;
+  --color-ink: #f5f8ff;
+  --color-muted: #b2c4e6;
+  --color-main: #c4b5fd;
+  --color-main-hover: #ddd6fe;
+  --color-main-ink: #1e1033;
+  --color-good: #4ade80;
+  --color-warn: #facc15;
+  --color-bad: #f87171;
+  --font-sans: 'Nunito Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-title: 'Monocraft', 'Nunito Variable', sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background: var(--color-page);
+    color: var(--color-ink);
+    scrollbar-color: #45577e transparent;
+  }
+  body {
+    font-weight: 500;
+    min-height: 100dvh;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled),
+  summary,
+  label:has(input:not(:disabled)),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-main);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(7 10 22 / 0.72);
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-main);
+  }
+  /* Browsers color the track by themselves, so it is drawn here. --filled is set by the page. */
+  input[type='range'] {
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 0.5rem;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--color-main) var(--filled), var(--color-line) var(--filled));
+  }
+  input[type='range']::-moz-range-track {
+    height: 0.5rem;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--color-main) var(--filled), var(--color-line) var(--filled));
+  }
+  input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: -0.375rem;
+    border-radius: 999px;
+    background: var(--color-main);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--color-main);
+  }
+  ::placeholder {
+    color: #8296bf;
+    opacity: 1;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@utility animate-appear {
+  animation: appear 0.16s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

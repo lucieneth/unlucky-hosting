@@ -54,6 +54,7 @@ export const Device = z.object({
 export const ChangePasswordBody = z.object({ current: z.string().max(200), password: newPassword });
 export const InviteTokenBody = z.object({ token: z.string().max(200) });
 export const InviteInfo = z.object({ name: z.string(), expiresAt: timestamp });
+export type InviteInfo = z.infer<typeof InviteInfo>;
 export const AcceptInviteBody = z.object({ token: z.string().max(200), password: newPassword });
 
 export const Grant = z.object({ serverId: z.string(), role: GrantRole });
@@ -208,7 +209,7 @@ export const ServerSettings = z.object({
 export const GeneralBody = z.object({
   name: z.string().trim().min(1, 'Give the server a name.').max(40, 'The name can have at most 40 characters.').optional(),
   playerAddress: z.string().trim().max(200).optional(),
-  properties: z.record(z.string().regex(/^[A-Za-z0-9._-]{1,100}$/), z.string().max(4000).regex(/^[^\r\n\0]*$/, 'Settings must fit on one line.')).optional(),
+  properties: z.record(z.string().regex(/^[A-Za-z0-9._-]{1,100}$/), z.string().max(4000).regex(/^[^\r\0]*$/, 'Settings cannot contain control characters.')).optional(),
 });
 export const PerformanceBody = z.object({
   memoryMb: z.number().int().min(MIN_MEMORY_MB).optional(),
