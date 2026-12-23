@@ -356,7 +356,10 @@ export const UpdateStatus = z.object({
   changes: z.array(Change),
   checkedAt: timestamp.nullable(),
   error: z.string().nullable(),
+  /** The supervisor still runs the version before. It changes with a restart of the container. */
   supervisorOutdated: z.boolean(),
+  /** The update that is running right now. */
+  job: Job.nullable(),
 });
 
 // WebSocket

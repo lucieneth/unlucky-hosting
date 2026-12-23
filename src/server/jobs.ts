@@ -115,9 +115,10 @@ export class Jobs extends EventEmitter<{ job: [Job] }> {
     return null;
   }
 
-  anyActive(): Job | null {
-    const [first] = this.running.values();
-    return first ? { ...first.job } : null;
+  /** Any running job, leaving out the one that asks. */
+  anyActive(exceptId?: string): Job | null {
+    for (const { job } of this.running.values()) if (job.id !== exceptId) return { ...job };
+    return null;
   }
 
   assertIdle(serverId: string | null, serverName?: string): void {

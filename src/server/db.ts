@@ -4,6 +4,10 @@ import path from 'node:path';
 
 export type Db = Database.Database;
 
+/**
+ * Only ever add tables and columns with defaults here. After a failed update the version before it
+ * runs again, and it has to manage with the newer database.
+ */
 const MIGRATIONS = [
   `
   CREATE TABLE users (
@@ -138,10 +142,6 @@ export function openDb(file: string): Db {
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
   const version = db.pragma('user_version', { simple: true }) as number;
-  if (version > MIGRATIONS.length) {
-    db.close();
-    throw new Error('The database was created by a newer version of the application.');
-  }
   for (let index = version; index < MIGRATIONS.length; index++) {
     db.transaction(() => {
       db.exec(MIGRATIONS[index]!);

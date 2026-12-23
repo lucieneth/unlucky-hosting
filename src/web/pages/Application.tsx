@@ -1,14 +1,23 @@
 import { CloudDownload, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SystemInfo, UpdateStatus } from '../../shared/api.ts';
 import { ConfirmDialog } from '../components/dialog.tsx';
-import { Button, LoadState, Notice, PageTitle, Section } from '../components/ui.tsx';
+import { Button, LoadState, Notice, PageTitle, Progress, Section } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { formatDate, formatMemory } from '../lib/format.ts';
 import { useAction, useLoad, useTitle } from '../lib/hooks.ts';
-import { useJobEnd } from '../lib/live.ts';
+import { live, useLive } from '../lib/live.ts';
 
 const short = (version: string | null) => (version ? version.slice(0, 7) : 'unknown');
+
+/** The application is gone for a moment while it switches to the new version. */
+async function untilReplaced(before: string | null): Promise<void> {
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline; ) {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const now = await api.get<UpdateStatus>('/update').catch(() => null);
+    if (now && now.current !== before) return;
+  }
+}
 
 export default function ApplicationPage() {
   useTitle('Application');
@@ -16,14 +25,34 @@ export default function ApplicationPage() {
   const system = useLoad<SystemInfo>('/system');
   const check = useAction();
   const [asking, setAsking] = useState(false);
-  const [updating, setUpdating] = useState(false);
-  useJobEnd(null, (job) => {
-    if (job.kind !== 'app-update') return;
-    setUpdating(false);
-    // The page itself is part of the application, so it has to be loaded again too.
-    if (job.status === 'done') location.reload();
-    else void reload();
-  });
+  const [started, setStarted] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { jobs } = useLive();
+  const jobId = started ?? data?.job?.id ?? null;
+  const progress = jobId ? (jobs.get(jobId)?.message ?? data?.job?.message ?? 'Starting') : null;
+  const current = data?.current ?? null;
+
+  useEffect(() => {
+    if (!jobId) return;
+    let isGone = false;
+    void live.finished(jobId).then(async (job) => {
+      // A message at the end means that the rest waits for a restart of the container.
+      if (job.status === 'done' && !job.message) {
+        await untilReplaced(current);
+        // The page itself is part of the application, so it has to be loaded again too.
+        if (!isGone) location.reload();
+        return;
+      }
+      if (isGone) return;
+      setProblem(job.error);
+      setStarted(null);
+      await reload();
+    });
+    return () => {
+      isGone = true;
+    };
+    // Only the job matters here: one update is followed from start to end.
+  }, [jobId]);
 
   const checkButton = (
     <Button icon={RefreshCw} busy={check.busy} onClick={() => void check.run(async () => set(await api.post<UpdateStatus>('/update/check')))}>
@@ -38,6 +67,7 @@ export default function ApplicationPage() {
       ) : (
         <div className="flex flex-col gap-4">
           {data.supervisorOutdated && <Notice kind="info">Part of the last update waits for a restart of the app in TrueNAS. Nothing is broken, do it when no one is playing. All servers stop and start again.</Notice>}
+          {problem && <Notice kind="bad">{problem}</Notice>}
           {(data.error ?? check.error) && <Notice kind="bad">{data.error ?? check.error}</Notice>}
           <Section title={data.available ? 'A new version is ready' : 'Version'} action={data.supported ? checkButton : undefined}>
             <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[max-content_1fr]">
@@ -72,12 +102,21 @@ export default function ApplicationPage() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-5">
-                  <Button look="main" icon={CloudDownload} busy={updating} onClick={() => setAsking(true)}>
-                    {updating ? 'Updating…' : 'Update'}
-                  </Button>
-                </div>
+                {progress === null && (
+                  <div className="mt-5">
+                    <Button look="main" icon={CloudDownload} onClick={() => setAsking(true)}>
+                      Update
+                    </Button>
+                  </div>
+                )}
               </>
+            )}
+            {progress !== null && (
+              <div className="mt-5 flex flex-col gap-2" role="status">
+                <span className="font-bold">Updating: {progress}</span>
+                <Progress value={null} label="Updating the application" />
+                <span className="text-sm text-muted">This takes a few minutes. Servers keep running and you can leave this page.</span>
+              </div>
             )}
           </Section>
         </div>
@@ -87,8 +126,8 @@ export default function ApplicationPage() {
           title="Update the application?"
           confirm="Update"
           onConfirm={async () => {
-            await api.post('/update');
-            setUpdating(true);
+            setProblem(null);
+            setStarted((await api.post<{ jobId: string }>('/update')).jobId);
           }}
           onClose={() => setAsking(false)}
         >

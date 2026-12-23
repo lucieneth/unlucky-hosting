@@ -9,6 +9,7 @@ import { Health } from '../shared/api.ts';
 import type { AppConfig } from '../supervisor/config.ts';
 import type { HostMemory } from '../supervisor/memory.ts';
 import { PROTOCOL_VERSION } from '../supervisor/protocol.ts';
+import { runningRelease } from '../supervisor/releases.ts';
 import { Accounts } from './accounts.ts';
 import { Audit } from './audit.ts';
 import { Backups } from './backups.ts';
@@ -27,12 +28,14 @@ import { accountRoutes } from './routes/accounts.ts';
 import { backupRoutes } from './routes/backups.ts';
 import { fileRoutes } from './routes/files.ts';
 import { serverRoutes } from './routes/servers.ts';
+import { updateRoutes } from './routes/updates.ts';
 import { Scheduler } from './scheduler.ts';
 import { SettingsEditor } from './server-settings.ts';
 import { Servers } from './servers.ts';
 import type { Services } from './services.ts';
 import { ServerStore } from './store.ts';
 import { SupervisorClient } from './supervisor-client.ts';
+import { Updater } from './updates.ts';
 import { APP_VERSION } from './version.ts';
 import { LiveUpdates } from './ws.ts';
 
@@ -55,6 +58,10 @@ export interface AppOptions {
   hostMemory?: () => HostMemory;
   /** The clock of the schedules. */
   now?: () => number;
+  /** The version this process runs from. */
+  release?: string | null;
+  /** Only proves that this version starts, next to the one that is running. Touches no server. */
+  trial?: boolean;
 }
 
 export interface App {
@@ -92,6 +99,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const backups = new Backups({ db, kv, jobs, store, servers, restic, backupsDir: config.backupsDir, log });
   const restores = new Restores({ store, servers, jobs, backups, restic, supervisor, log });
   const scheduler = new Scheduler({ db, store, servers, backups, jobs, audit, timeZone: config.timeZone, log, ...(options.now ? { now: options.now } : {}) });
+  const release = options.release === undefined ? runningRelease(config.dataDir, path.dirname(fileURLToPath(import.meta.url))) : options.release;
   return {
     config,
     log,
@@ -112,6 +120,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     restores,
     scheduler,
     supervisor,
+    updater: new Updater({ config, running: release, db, dbFile: DB_FILE, kv, jobs, supervisor, log }),
   };
 }
 
@@ -143,6 +152,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
   serverRoutes(api, services);
   fileRoutes(api, services);
   backupRoutes(api, services);
+  updateRoutes(api, services);
   api.file({ path: '/openapi.json', access: 'user', summary: 'This description of the API' }, (ctx) =>
     ctx.reply.type('application/json').send(JSON.stringify(createOpenApi(api.routes, APP_VERSION))),
   );
@@ -152,7 +162,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
 
   const prepare = async () => {
     await services.supervisor.connectWithRetry();
-    await services.restores.cleanUp(services.jobs.takeInterrupted());
+    if (!options.trial) await services.restores.cleanUp(services.jobs.takeInterrupted());
   };
   let closing: Promise<void> | null = null;
   return {
@@ -163,7 +173,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
     async start() {
       await prepare();
       await fastify.listen({ host: config.host, port: config.port });
-      services.scheduler.start();
+      if (!options.trial) services.scheduler.start();
     },
     close() {
       closing ??= (async () => {

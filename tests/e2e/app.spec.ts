@@ -186,7 +186,7 @@ test('an operator sees only their server', async ({ browser, app }, info) => {
 });
 
 test('the pages about the whole application', async () => {
-  for (const [url, name] of [['/', 'home'], ['/settings/ports', 'ports'], ['/settings/history', 'history'], ['/account', 'account']] as const) {
+  for (const [url, name] of [['/', 'home'], ['/settings/ports', 'ports'], ['/settings/history', 'history'], ['/settings/app', 'application'], ['/account', 'account']] as const) {
     await page.goto(url);
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await page.waitForLoadState('networkidle');

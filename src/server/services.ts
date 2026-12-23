@@ -15,6 +15,7 @@ import type { SettingsEditor } from './server-settings.ts';
 import type { Servers } from './servers.ts';
 import type { ServerStore } from './store.ts';
 import type { SupervisorClient } from './supervisor-client.ts';
+import type { Updater } from './updates.ts';
 
 /** Everything the routes work with. Built once in app.ts. */
 export interface Services {
@@ -37,6 +38,7 @@ export interface Services {
   restores: Restores;
   scheduler: Scheduler;
   supervisor: SupervisorClient;
+  updater: Updater;
 }
 
 /** Writes one line to the history of actions. */

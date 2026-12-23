@@ -12,6 +12,8 @@ export interface AppConfig {
   backupsDir: string;
   /** Git checkout that updates are built from. */
   appDir: string;
+  /** The branch updates come from. */
+  branch: string;
   host: string;
   port: number;
   mcPorts: PortRange;
@@ -46,10 +48,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     serversDir: path.resolve(env.SERVERS_DIR ?? path.join(base, 'servers')),
     backupsDir: path.resolve(env.BACKUPS_DIR ?? path.join(base, 'backups')),
     appDir: path.resolve(env.APP_DIR ?? (inContainer ? '/app' : '.')),
+    branch: env.BRANCH ?? 'main',
     host: env.HOST ?? '0.0.0.0',
     port: Number(env.PORT ?? 30253),
     mcPorts: parsePortRange(env.MC_PORT_RANGE ?? '25565-25587'),
     timeZone: env.TZ && env.TZ !== '' ? env.TZ : 'Europe/Prague',
-    socketPath: socketPathFor(dataDir),
+    socketPath: env.SUPERVISOR_SOCKET ?? socketPathFor(dataDir),
   };
 }

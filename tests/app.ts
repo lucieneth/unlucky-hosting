@@ -31,6 +31,8 @@ export interface TestApp {
   firstPort: number;
   /** Moves the clock of the schedules forward. */
   clockOffset: number;
+  /** How many times the application asked to be replaced by a new version. */
+  webRestarts: number;
   /** Not signed in. */
   guest: Caller;
   /** Signed in as the first admin. */
@@ -52,7 +54,7 @@ export interface TestApp {
 export const tokenOf = (answer: Answer) => /uh_session=([^;]+)/.exec(String(answer.headers['set-cookie']))![1]!;
 
 /** The whole application in one process, with the fake server in place of Java. */
-export async function startTestApp(): Promise<TestApp> {
+export async function startTestApp(options: { appDir?: string; release?: string } = {}): Promise<TestApp> {
   const temp = tempDir();
   const firstPort = await reservePorts();
   const config = loadConfig({
@@ -64,17 +66,18 @@ export async function startTestApp(): Promise<TestApp> {
     HOST: '127.0.0.1',
     PORT: '0',
     TZ: 'Europe/Prague',
+    ...(options.appDir ? { APP_DIR: options.appDir } : {}),
   });
   for (const dir of [config.dataDir, config.serversDir, config.backupsDir]) mkdirSync(dir, { recursive: true });
   const logs: string[] = [];
   const log = (message: string) => void logs.push(message);
   const memory: HostMemory = { totalMb: 32_768, availableMb: 16_384 };
-  const supervisor = new Supervisor({ config, release: null, restartWeb: () => undefined, log, options: { restartDelayMs: 30 } });
+  const supervisor = new Supervisor({ config, release: null, restartWeb: () => void test.webRestarts++, log, options: { restartDelayMs: 30 } });
   await supervisor.listen();
 
-  const test = { config, supervisor, memory, logs, firstPort, clockOffset: 0 } as TestApp;
+  const test = { config, supervisor, memory, logs, firstPort, clockOffset: 0, webRestarts: 0 } as TestApp;
   const start = async () => {
-    const app = await createApp(config, { log, fakeServer: FAKE_SERVER, hostMemory: () => memory, now: () => Date.now() + test.clockOffset });
+    const app = await createApp(config, { log, fakeServer: FAKE_SERVER, hostMemory: () => memory, now: () => Date.now() + test.clockOffset, release: options.release ?? null });
     await app.prepare();
     await app.fastify.ready();
     return app;
