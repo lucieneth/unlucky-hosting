@@ -1,0 +1,182 @@
+import { existsSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import websocket from '@fastify/websocket';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import { Health } from '../shared/api.ts';
+import type { AppConfig } from '../supervisor/config.ts';
+import type { HostMemory } from '../supervisor/memory.ts';
+import { PROTOCOL_VERSION } from '../supervisor/protocol.ts';
+import { Accounts } from './accounts.ts';
+import { Audit } from './audit.ts';
+import { KeyValue, openDb } from './db.ts';
+import { notFound } from './errors.ts';
+import { Api, toApiError } from './http.ts';
+import { Importer } from './importer.ts';
+import { JavaManager } from './java.ts';
+import { Jobs } from './jobs.ts';
+import { createOpenApi } from './openapi.ts';
+import { PlayerLists } from './players.ts';
+import { Ports } from './ports.ts';
+import { accountRoutes } from './routes/accounts.ts';
+import { fileRoutes } from './routes/files.ts';
+import { serverRoutes } from './routes/servers.ts';
+import { SettingsEditor } from './server-settings.ts';
+import { Servers } from './servers.ts';
+import type { Services } from './services.ts';
+import { ServerStore } from './store.ts';
+import { SupervisorClient } from './supervisor-client.ts';
+import { APP_VERSION } from './version.ts';
+import { LiveUpdates } from './ws.ts';
+
+const JSON_LIMIT_BYTES = 8 * 1024 * 1024;
+const WS_LIMIT_BYTES = 64 * 1024;
+export const DB_FILE = 'db.sqlite';
+
+const HEADERS = {
+  'content-security-policy':
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; " +
+    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+};
+
+export interface AppOptions {
+  log?: (message: string) => void;
+  /** Tests and development run this script instead of Java. */
+  fakeServer?: string | null;
+  hostMemory?: () => HostMemory;
+}
+
+export interface App {
+  fastify: FastifyInstance;
+  services: Services;
+  api: Api;
+  /** Connects to the supervisor and starts listening. */
+  start(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Built files are next to the server in a release, and in dist while developing. */
+function webDir(): string {
+  const here = fileURLToPath(import.meta.url);
+  return path.resolve(path.dirname(here), here.endsWith('.ts') ? '../../dist/web' : '../web');
+}
+
+export function createServices(config: AppConfig, options: AppOptions = {}): Services {
+  const log = options.log ?? ((message: string) => console.log(message));
+  mkdirSync(config.dataDir, { recursive: true });
+  const db = openDb(path.join(config.dataDir, DB_FILE));
+  const accounts = new Accounts(db);
+  const jobs = new Jobs(db, log);
+  const store = new ServerStore(db, config.serversDir);
+  const java = new JavaManager(config.dataDir, options.fakeServer ?? null);
+  const supervisor = new SupervisorClient(config.socketPath);
+  const servers = new Servers({ store, supervisor, jobs, java, accounts, log, ...(options.hostMemory ? { hostMemory: options.hostMemory } : {}) });
+  const ports = new Ports(store, config.mcPorts, () => servers.running());
+  servers.usePorts(ports);
+  return {
+    config,
+    log,
+    db,
+    kv: new KeyValue(db),
+    accounts,
+    audit: new Audit(db),
+    jobs,
+    java,
+    store,
+    ports,
+    servers,
+    players: new PlayerLists(servers, (id) => store.dir(id)),
+    settings: new SettingsEditor(store, servers, ports),
+    importer: new Importer(store, servers, ports),
+    supervisor,
+  };
+}
+
+export async function createApp(config: AppConfig, options: AppOptions = {}): Promise<App> {
+  const services = createServices(config, options);
+  const { log } = services;
+  const fastify = Fastify({ bodyLimit: JSON_LIMIT_BYTES, forceCloseConnections: true, routerOptions: { maxParamLength: 300 } });
+
+  fastify.addHook('onRequest', async (_request, reply) => {
+    reply.headers(HEADERS);
+  });
+  fastify.setErrorHandler((error, _request, reply) => {
+    const { status, code, message, details } = toApiError(error, log);
+    return sendError(reply, status, { code, message, ...(details === undefined ? {} : { details }) });
+  });
+  // Uploads are passed on as a stream. The route limits their size.
+  fastify.addContentTypeParser('application/octet-stream', { bodyLimit: Number.MAX_SAFE_INTEGER }, (_request, payload, done) => done(null, payload));
+
+  await fastify.register(cookie);
+  await fastify.register(websocket, { options: { maxPayload: WS_LIMIT_BYTES } });
+
+  const api = new Api(fastify, services.accounts);
+  api.route({ method: 'GET', path: '/health', access: 'public', summary: 'Whether the application is running', response: Health }, () => ({
+    status: 'ok' as const,
+    version: APP_VERSION,
+    protocol: PROTOCOL_VERSION,
+  }));
+  accountRoutes(api, services);
+  serverRoutes(api, services);
+  fileRoutes(api, services);
+  api.file({ path: '/openapi.json', access: 'user', summary: 'This description of the API' }, (ctx) =>
+    ctx.reply.type('application/json').send(JSON.stringify(createOpenApi(api.routes, APP_VERSION))),
+  );
+  const live = new LiveUpdates(services);
+  live.register(fastify);
+  await registerWeb(fastify);
+
+  let closing: Promise<void> | null = null;
+  return {
+    fastify,
+    services,
+    api,
+    async start() {
+      await services.supervisor.connectWithRetry();
+      await fastify.listen({ host: config.host, port: config.port });
+    },
+    close() {
+      closing ??= (async () => {
+        live.close();
+        services.servers.close();
+        await fastify.close();
+        services.supervisor.close();
+        services.jobs.close(null);
+        services.db.close();
+      })();
+      return closing;
+    },
+  };
+}
+
+function sendError(reply: FastifyReply, status: number, error: { code: string; message: string; details?: unknown }): FastifyReply {
+  return reply.code(status).header('cache-control', 'no-store').type('application/json').send(JSON.stringify({ error }));
+}
+
+async function registerWeb(fastify: FastifyInstance): Promise<void> {
+  const root = webDir();
+  const built = existsSync(path.join(root, 'index.html'));
+  if (built) {
+    await fastify.register(fastifyStatic, {
+      root,
+      index: false,
+      wildcard: false,
+      setHeaders: (response, file) => {
+        const isHashed = file.includes(`${path.sep}assets${path.sep}`);
+        response.header('cache-control', isHashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+  }
+  // Addresses of pages exist only in the browser, so all of them get the same file.
+  fastify.setNotFoundHandler((request, reply) => {
+    const isPage = request.method === 'GET' && !request.url.startsWith('/api/') && !/\.\w+$/.test(request.url.split('?')[0]!);
+    if (built && isPage) return reply.header('cache-control', 'no-cache').sendFile('index.html');
+    const { status, code, message } = notFound();
+    return sendError(reply, status, { code, message });
+  });
+}
+
