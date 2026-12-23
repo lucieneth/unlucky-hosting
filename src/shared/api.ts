@@ -1,0 +1,424 @@
+import { z } from 'zod';
+
+/** Every request and response of the API. The OpenAPI file is generated from these schemas. */
+
+export const JAVA_VERSIONS = [8, 17, 21, 25] as const;
+export const SOFTWARE = ['vanilla', 'paper', 'purpur', 'fabric', 'neoforge', 'forge', 'unknown'] as const;
+export const MIN_PASSWORD_LENGTH = 10;
+export const MIN_MEMORY_MB = 512;
+
+const timestamp = z.number().int().describe('Milliseconds since 1970');
+const portNumber = z.number().int().min(1).max(65535);
+
+export const Role = z.enum(['operator', 'manager', 'admin']);
+export const GrantRole = z.enum(['operator', 'manager']);
+export const Software = z.enum(SOFTWARE);
+export const JavaVersion = z.union([z.literal(8), z.literal(17), z.literal(21), z.literal(25)]);
+
+export const ApiErrorBody = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+
+export const Empty = z.object({});
+
+// Accounts
+
+const userName = z
+  .string()
+  .trim()
+  .min(2, 'The name needs at least 2 characters.')
+  .max(32, 'The name can have at most 32 characters.')
+  .regex(/^[\p{L}\p{N}._ -]+$/u, 'The name can only contain letters, numbers, spaces, dots, dashes and underscores.');
+const newPassword = z
+  .string()
+  .min(MIN_PASSWORD_LENGTH, `The password needs at least ${MIN_PASSWORD_LENGTH} characters.`)
+  .max(200, 'The password can have at most 200 characters.');
+
+export const Health = z.object({ status: z.literal('ok'), version: z.string(), protocol: z.number().int() });
+export const SetupStatus = z.object({ needed: z.boolean() });
+export const SetupBody = z.object({ code: z.string().max(100), name: userName, password: newPassword });
+export const LoginBody = z.object({ name: z.string().max(100), password: z.string().max(200) });
+export const Me = z.object({ id: z.number().int(), name: z.string(), isAdmin: z.boolean() });
+export const Device = z.object({
+  id: z.number().int(),
+  device: z.string(),
+  ip: z.string(),
+  createdAt: timestamp,
+  lastSeenAt: timestamp,
+  current: z.boolean(),
+});
+export const ChangePasswordBody = z.object({ current: z.string().max(200), password: newPassword });
+export const InviteTokenBody = z.object({ token: z.string().max(200) });
+export const InviteInfo = z.object({ name: z.string(), expiresAt: timestamp });
+export const AcceptInviteBody = z.object({ token: z.string().max(200), password: newPassword });
+
+export const Grant = z.object({ serverId: z.string(), role: GrantRole });
+export const User = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  isAdmin: z.boolean(),
+  status: z.enum(['active', 'invited']),
+  createdAt: timestamp,
+  lastSeenAt: timestamp.nullable(),
+  grants: z.array(Grant),
+});
+export const CreateUserBody = z.object({ name: userName, isAdmin: z.boolean().default(false), grants: z.array(Grant).default([]) });
+export const UpdateUserBody = z.object({ name: userName.optional(), isAdmin: z.boolean().optional(), grants: z.array(Grant).optional() });
+export const Invite = z.object({ user: User, token: z.string(), expiresAt: timestamp });
+
+export const AuditEntry = z.object({
+  id: z.number().int(),
+  at: timestamp,
+  userName: z.string(),
+  serverId: z.string().nullable(),
+  serverName: z.string().nullable(),
+  action: z.string(),
+  summary: z.string(),
+});
+export const AuditQuery = z.object({
+  serverId: z.string().optional(),
+  before: z.coerce.number().int().optional(),
+});
+
+// Jobs
+
+export const Job = z.object({
+  id: z.string(),
+  serverId: z.string().nullable(),
+  kind: z.string(),
+  title: z.string(),
+  status: z.enum(['running', 'done', 'failed']),
+  message: z.string().nullable(),
+  progress: z.number().min(0).max(1).nullable(),
+  error: z.string().nullable(),
+  startedAt: timestamp,
+  finishedAt: timestamp.nullable(),
+});
+export const JobStarted = z.object({ jobId: z.string() });
+export const MaybeJobStarted = z.object({ jobId: z.string().nullable() });
+
+// Servers
+
+export const ServerState = z.enum(['stopped', 'starting', 'running', 'paused', 'stopping', 'crashed', 'working']);
+export const Server = z.object({
+  id: z.string(),
+  name: z.string(),
+  software: Software,
+  mcVersion: z.string().nullable(),
+  loaderVersion: z.string().nullable(),
+  role: Role,
+  state: ServerState,
+  /** What the Minecraft process is doing, also while a job runs. */
+  processState: z.enum(['stopped', 'starting', 'running', 'stopping', 'crashed']),
+  note: z.string().nullable(),
+  startedAt: timestamp.nullable(),
+  stoppingSince: timestamp.nullable(),
+  players: z.object({ online: z.number().int(), max: z.number().int() }).nullable(),
+  memoryMb: z.number().int(),
+  memoryUsedMb: z.number().int().nullable(),
+  port: portNumber.nullable(),
+  playerAddress: z.string(),
+  iconVersion: z.string().nullable(),
+  needsRestart: z.boolean(),
+  backupError: z.string().nullable(),
+  job: Job.nullable(),
+});
+export const StartBody = z.object({ force: z.boolean().default(false).describe('Admin only: start even when memory is short') });
+export const EulaBody = z.object({ accept: z.literal(true) });
+export const CommandBody = z.object({ command: z.string().max(1000) });
+
+export const LogFile = z.object({ name: z.string(), size: z.number(), modifiedAt: timestamp });
+export const LogContent = z.object({ name: z.string(), content: z.string(), truncated: z.boolean() });
+
+// Import
+
+export const ImportFolder = z.object({ folder: z.string(), problem: z.string().nullable() });
+export const Detection = z.object({
+  folder: z.string(),
+  name: z.string(),
+  software: Software,
+  mcVersion: z.string().nullable(),
+  loaderVersion: z.string().nullable(),
+  java: JavaVersion,
+  memoryMb: z.number().int(),
+  memorySource: z.enum(['file', 'default']),
+  jvmArgs: z.string(),
+  jars: z.array(z.string()).describe('Possible files to start when it is not certain which one is right'),
+  jar: z.string().nullable(),
+  port: portNumber,
+  portInFolder: portNumber.nullable(),
+  portNote: z.string().nullable(),
+  eulaAccepted: z.boolean(),
+  warnings: z.array(z.string()),
+});
+export const ImportBody = z.object({
+  folder: z.string(),
+  name: z.string().trim().min(1, 'Give the server a name.').max(40, 'The name can have at most 40 characters.'),
+  mcVersion: z.string().trim().max(40).nullable(),
+  java: JavaVersion,
+  memoryMb: z.number().int().min(MIN_MEMORY_MB),
+  jvmArgs: z.string().max(4000).default(''),
+  jar: z.string().max(200).nullable(),
+  port: portNumber,
+  playerAddress: z.string().trim().max(200).default(''),
+  acceptEula: z.boolean().default(false),
+});
+export const ImportResult = z.object({ serverId: z.string(), jobId: z.string().nullable() });
+
+// Players
+
+export const PlayerEntry = z.object({ name: z.string(), uuid: z.string().nullable(), detail: z.string().nullable() });
+export const Players = z.object({
+  online: z.array(z.string()),
+  onlineCount: z.number().int().nullable(),
+  whitelistEnabled: z.boolean(),
+  whitelist: z.array(PlayerEntry),
+  operators: z.array(PlayerEntry),
+  banned: z.array(PlayerEntry),
+});
+export const PlayerAction = z.enum(['kick', 'ban', 'pardon', 'op', 'deop', 'whitelist-add', 'whitelist-remove']);
+export const PlayerActionBody = z.object({
+  action: PlayerAction,
+  name: z.string().trim().regex(/^[A-Za-z0-9_.*-]{1,32}$/, 'That is not a valid player name.'),
+  reason: z.string().trim().max(200).default(''),
+});
+export const WhitelistBody = z.object({ enabled: z.boolean() });
+
+// Settings
+
+export const ServerPort = z.object({ port: portNumber, purpose: z.enum(['game', 'voice', 'map', 'other']), label: z.string() });
+export const ServerSettings = z.object({
+  name: z.string(),
+  playerAddress: z.string(),
+  properties: z.record(z.string(), z.string()),
+  pendingRestart: z.array(z.string()),
+  performance: z.object({
+    memoryMb: z.number().int(),
+    maxMemoryMb: z.number().int(),
+    java: JavaVersion,
+    recommendedJava: JavaVersion.nullable(),
+    jvmArgs: z.string(),
+  }),
+  ports: z.array(ServerPort),
+});
+export const GeneralBody = z.object({
+  name: z.string().trim().min(1, 'Give the server a name.').max(40, 'The name can have at most 40 characters.').optional(),
+  playerAddress: z.string().trim().max(200).optional(),
+  properties: z.record(z.string().regex(/^[A-Za-z0-9._-]{1,100}$/), z.string().max(4000).regex(/^[^\r\n\0]*$/, 'Settings must fit on one line.')).optional(),
+});
+export const PerformanceBody = z.object({
+  memoryMb: z.number().int().min(MIN_MEMORY_MB).optional(),
+  java: JavaVersion.optional(),
+  jvmArgs: z.string().max(4000).optional(),
+});
+export const MainPortBody = z.object({ port: portNumber });
+export const AddPortBody = z.object({
+  port: portNumber.optional().describe('The lowest free port when left out'),
+  purpose: z.enum(['voice', 'map', 'other']),
+  label: z.string().trim().min(1, 'Describe what the port is for.').max(60),
+});
+export const DeleteServerBody = z.object({ confirmName: z.string() });
+
+// Ports
+
+export const PortStatus = z.enum(['free', 'in-use', 'reserved', 'blocked']);
+export const PortRow = z.object({
+  port: portNumber,
+  status: PortStatus,
+  serverId: z.string().nullable(),
+  serverName: z.string().nullable(),
+  purpose: z.enum(['game', 'voice', 'map', 'other']).nullable(),
+  label: z.string().nullable(),
+  protocols: z.array(z.enum(['tcp', 'udp'])),
+  /** A server opened this port on its own and it is not written down yet. */
+  unregistered: z.boolean(),
+});
+export const UnreachablePort = z.object({
+  port: portNumber,
+  serverId: z.string(),
+  serverName: z.string(),
+  label: z.string(),
+  protocols: z.array(z.enum(['tcp', 'udp'])),
+  suggestedPort: portNumber.nullable(),
+  canMove: z.boolean(),
+  message: z.string(),
+});
+export const PortOverview = z.object({ min: portNumber, max: portNumber, ports: z.array(PortRow), unreachable: z.array(UnreachablePort) });
+export const BlockPortBody = z.object({ blocked: z.boolean() });
+export const MovePortBody = z.object({ from: portNumber, to: portNumber });
+
+// Files
+
+export const FileEntry = z.object({
+  name: z.string(),
+  kind: z.enum(['file', 'folder', 'link']),
+  size: z.number(),
+  modifiedAt: timestamp,
+  editable: z.boolean(),
+});
+export const FileList = z.object({ path: z.string(), entries: z.array(FileEntry) });
+export const PathQuery = z.object({ path: z.string().max(4096).default('') });
+export const FileContent = z.object({ path: z.string(), content: z.string(), version: z.string() });
+export const SaveFileBody = z.object({
+  path: z.string().min(1).max(4096),
+  content: z.string(),
+  version: z.string().nullable().describe('The version that was opened, or null to overwrite whatever is there'),
+});
+export const SavedFile = z.object({ version: z.string() });
+export const UploadQuery = z.object({
+  path: z.string().max(4096).default(''),
+  name: z.string().min(1).max(255),
+  overwrite: z.enum(['true', 'false']).default('false'),
+});
+
+// Backups
+
+export const BackupReason = z.enum(['schedule', 'manual', 'before-restore', 'before-delete']);
+export const Backup = z.object({
+  id: z.string(),
+  createdAt: timestamp,
+  reason: BackupReason,
+  note: z.string(),
+  addedBytes: z.number(),
+  totalBytes: z.number(),
+  mcVersion: z.string().nullable(),
+});
+export const BackupStorage = z.object({
+  repositoryBytes: z.number().nullable(),
+  freeBytes: z.number().nullable(),
+  measuredAt: timestamp.nullable(),
+});
+export const BackupOverview = z.object({
+  storage: BackupStorage,
+  lastSuccessAt: timestamp.nullable(),
+  lastCheckedAt: timestamp.nullable(),
+  unchanged: z.boolean(),
+  error: z.string().nullable(),
+  backups: z.array(Backup),
+});
+export const CreateBackupBody = z.object({ note: z.string().trim().max(200).default('') });
+export const RestoreBody = z.object({ scope: z.enum(['server', 'world']) });
+export const DeletedServerBackup = z.object({ serverId: z.string(), serverName: z.string(), backup: Backup, folderExists: z.boolean() });
+
+// Schedules
+
+export const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 04:00.');
+export const Repeat = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('daily'), time: TimeOfDay }),
+  z.object({
+    kind: z.literal('weekly'),
+    time: TimeOfDay,
+    days: z.array(z.number().int().min(1).max(7)).min(1, 'Pick at least one day.').describe('1 is Monday, 7 is Sunday'),
+  }),
+  z.object({ kind: z.literal('hours'), every: z.number().int().min(1).max(168) }),
+]);
+export const ScheduleAction = z.enum(['restart', 'start', 'stop', 'backup', 'command']);
+export const ScheduleBody = z
+  .object({
+    action: ScheduleAction,
+    command: z.string().trim().max(1000).default(''),
+    repeat: Repeat,
+    warnMinutes: z.array(z.number().int().min(1).max(60)).max(5).default([5, 1]),
+    enabled: z.boolean().default(true),
+  })
+  .refine((body) => body.action !== 'command' || body.command !== '', { message: 'Write the command to run.', path: ['command'] });
+export const Schedule = z.object({
+  id: z.number().int(),
+  action: ScheduleAction,
+  command: z.string(),
+  repeat: Repeat,
+  warnMinutes: z.array(z.number().int()),
+  enabled: z.boolean(),
+  nextRunAt: timestamp.nullable(),
+  lastRunAt: timestamp.nullable(),
+  lastResult: z.string().nullable(),
+  lastOk: z.boolean().nullable(),
+});
+
+// Application
+
+export const SystemInfo = z.object({
+  version: z.string(),
+  memoryTotalMb: z.number().int(),
+  memoryAvailableMb: z.number().int(),
+  timeZone: z.string(),
+});
+export const Change = z.object({ sha: z.string(), summary: z.string(), at: timestamp });
+export const UpdateStatus = z.object({
+  supported: z.boolean(),
+  current: z.string().nullable(),
+  available: z.string().nullable(),
+  changes: z.array(Change),
+  checkedAt: timestamp.nullable(),
+  error: z.string().nullable(),
+  supervisorOutdated: z.boolean(),
+});
+
+// WebSocket
+
+export const ConsoleLine = z.object({
+  seq: z.number().int(),
+  at: timestamp,
+  stream: z.enum(['out', 'err', 'in', 'app']),
+  text: z.string(),
+});
+export const ClientMessage = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('watch-console'), serverId: z.string().max(100) }),
+  z.object({ type: z.literal('unwatch-console') }),
+]);
+export const ServerMessage = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('servers'), servers: z.array(Server) }),
+  z.object({ type: z.literal('job'), job: Job }),
+  z.object({ type: z.literal('console-start'), serverId: z.string(), lines: z.array(ConsoleLine) }),
+  z.object({ type: z.literal('console'), serverId: z.string(), lines: z.array(ConsoleLine) }),
+  z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
+]);
+
+export type Role = z.infer<typeof Role>;
+export type GrantRole = z.infer<typeof GrantRole>;
+export type Software = z.infer<typeof Software>;
+export type JavaVersion = z.infer<typeof JavaVersion>;
+export type Me = z.infer<typeof Me>;
+export type Device = z.infer<typeof Device>;
+export type Grant = z.infer<typeof Grant>;
+export type User = z.infer<typeof User>;
+export type Invite = z.infer<typeof Invite>;
+export type AuditEntry = z.infer<typeof AuditEntry>;
+export type Job = z.infer<typeof Job>;
+export type Server = z.infer<typeof Server>;
+export type ServerState = z.infer<typeof ServerState>;
+export type LogFile = z.infer<typeof LogFile>;
+export type LogContent = z.infer<typeof LogContent>;
+export type ImportFolder = z.infer<typeof ImportFolder>;
+export type Detection = z.infer<typeof Detection>;
+export type ImportBody = z.input<typeof ImportBody>;
+export type PlayerEntry = z.infer<typeof PlayerEntry>;
+export type Players = z.infer<typeof Players>;
+export type PlayerAction = z.infer<typeof PlayerAction>;
+export type ServerPort = z.infer<typeof ServerPort>;
+export type ServerSettings = z.infer<typeof ServerSettings>;
+export type PortStatus = z.infer<typeof PortStatus>;
+export type PortRow = z.infer<typeof PortRow>;
+export type UnreachablePort = z.infer<typeof UnreachablePort>;
+export type PortOverview = z.infer<typeof PortOverview>;
+export type FileEntry = z.infer<typeof FileEntry>;
+export type FileList = z.infer<typeof FileList>;
+export type FileContent = z.infer<typeof FileContent>;
+export type Backup = z.infer<typeof Backup>;
+export type BackupReason = z.infer<typeof BackupReason>;
+export type BackupStorage = z.infer<typeof BackupStorage>;
+export type BackupOverview = z.infer<typeof BackupOverview>;
+export type DeletedServerBackup = z.infer<typeof DeletedServerBackup>;
+export type Repeat = z.infer<typeof Repeat>;
+export type ScheduleAction = z.infer<typeof ScheduleAction>;
+export type ScheduleBody = z.input<typeof ScheduleBody>;
+export type Schedule = z.infer<typeof Schedule>;
+export type SystemInfo = z.infer<typeof SystemInfo>;
+export type UpdateStatus = z.infer<typeof UpdateStatus>;
+export type ConsoleLine = z.infer<typeof ConsoleLine>;
+export type ClientMessage = z.infer<typeof ClientMessage>;
+export type ServerMessage = z.infer<typeof ServerMessage>;
