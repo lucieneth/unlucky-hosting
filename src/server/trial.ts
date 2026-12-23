@@ -60,15 +60,17 @@ async function runTrial(dir: string, data: string, config: AppConfig, timeoutMs:
     });
   });
   const hasEnded = () => ended as { code: number | null } | null;
+  let problem: string | null = null;
   try {
     for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; ) {
       const result = hasEnded();
       if (result?.code === EXIT_OLD_SUPERVISOR) return 'needs-restart';
       if (result) throw new Error(`The new version ended with code ${result.code}.\n${output.trim()}`);
-      if ((await answers(port, '/api/v1/health')) && (await answers(port, '/'))) return 'works';
+      problem = (await problemWith(port, '/api/v1/health', 'application/json')) ?? (await problemWith(port, '/', 'text/html'));
+      if (!problem) return 'works';
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    throw new Error(`The new version did not answer in time.\n${output.trim()}`);
+    throw new Error(`The new version did not answer in time: ${problem}.\n${output.trim()}`);
   } finally {
     if (!hasEnded()) {
       if (child.connected) child.send({ type: 'shutdown' });
@@ -79,13 +81,15 @@ async function runTrial(dir: string, data: string, config: AppConfig, timeoutMs:
   }
 }
 
-async function answers(port: number, url: string): Promise<boolean> {
+/** Asks the way a browser does: pages are only served to those who want HTML. */
+async function problemWith(port: number, url: string, accept: string): Promise<string | null> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}${url}`, { signal: AbortSignal.timeout(5000), redirect: 'error' });
+    const response = await fetch(`http://127.0.0.1:${port}${url}`, { headers: { accept }, signal: AbortSignal.timeout(5000), redirect: 'error' });
     await response.arrayBuffer();
-    return response.status === 200;
-  } catch {
-    return false;
+    if (response.status !== 200) return `${url} answered ${response.status}`;
+    return response.headers.get('content-type')?.startsWith(accept) ? null : `${url} did not answer with ${accept}`;
+  } catch (error) {
+    return `${url}: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 

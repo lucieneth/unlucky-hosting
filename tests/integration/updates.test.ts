@@ -32,7 +32,12 @@ if (!existsSync(path.join(process.env.DATA_DIR, 'db.sqlite'))) throw new Error('
 if (process.env.HOST !== '127.0.0.1') throw new Error('reachable from outside');
 process.on('disconnect', () => process.exit(0));
 process.on('message', () => process.exit(0));
-http.createServer((request, response) => response.end('ok')).listen(Number(process.env.PORT), process.env.HOST);
+// Like the real one: pages are only for those who ask for HTML.
+http.createServer((request, response) => {
+  const isApi = request.url === '/api/v1/health';
+  const isPage = request.url === '/' && String(request.headers.accept).includes('text/html');
+  response.writeHead(isApi || isPage ? 200 : 404, { 'content-type': isPage ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8' }).end('{}');
+}).listen(Number(process.env.PORT), process.env.HOST);
 `;
 
 function publish(summary: string, files: Record<string, string>): string {
