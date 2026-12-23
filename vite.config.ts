@@ -11,6 +11,8 @@ export default defineConfig({
   server: {
     port: Number(process.env['UH_DEV_WEB_PORT'] ?? 5173),
     strictPort: true,
+    // The servers, backups and database of the dev version change all the time and are not part of the page.
+    watch: { ignored: ['**/.dev/**'] },
     // The Host header has to stay, the application compares it with Origin.
     proxy: { '/api': { target: backend, changeOrigin: false, ws: true } },
   },
