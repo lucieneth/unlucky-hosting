@@ -8,6 +8,7 @@ import { parseJvmArgs, setUserJvmExtra, setUserJvmMemory, USER_JVM_ARGS, type La
 import { readTextIfExists, writeFileAtomic } from './fs-utils.ts';
 import { addOnPorts, type Ports } from './ports.ts';
 import { writeProperties } from './properties.ts';
+import type { Scheduler } from './scheduler.ts';
 import type { Servers } from './servers.ts';
 import type { ServerRecord, ServerStore } from './store.ts';
 
@@ -19,11 +20,13 @@ export class Importer {
   private readonly store: ServerStore;
   private readonly servers: Servers;
   private readonly ports: Ports;
+  private readonly scheduler: Scheduler;
 
-  constructor(store: ServerStore, servers: Servers, ports: Ports) {
+  constructor(store: ServerStore, servers: Servers, ports: Ports, scheduler: Scheduler) {
     this.store = store;
     this.servers = servers;
     this.ports = ports;
+    this.scheduler = scheduler;
   }
 
   async folders(): Promise<ImportFolder[]> {
@@ -150,6 +153,7 @@ export class Importer {
       if (isFree) this.store.addPort(record.id, { port: addOn.port, purpose: addOn.purpose, label: addOn.label });
     }
     if (body.acceptEula) await this.servers.acceptEula(record.id);
+    this.scheduler.addDefaultBackup(record.id);
     this.servers.touch();
     return record;
   }

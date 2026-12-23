@@ -11,6 +11,7 @@ import type { HostMemory } from '../supervisor/memory.ts';
 import { PROTOCOL_VERSION } from '../supervisor/protocol.ts';
 import { Accounts } from './accounts.ts';
 import { Audit } from './audit.ts';
+import { Backups } from './backups.ts';
 import { KeyValue, openDb } from './db.ts';
 import { notFound } from './errors.ts';
 import { Api, toApiError } from './http.ts';
@@ -20,9 +21,13 @@ import { Jobs } from './jobs.ts';
 import { createOpenApi } from './openapi.ts';
 import { PlayerLists } from './players.ts';
 import { Ports } from './ports.ts';
+import { Restic } from './restic.ts';
+import { Restores } from './restore.ts';
 import { accountRoutes } from './routes/accounts.ts';
+import { backupRoutes } from './routes/backups.ts';
 import { fileRoutes } from './routes/files.ts';
 import { serverRoutes } from './routes/servers.ts';
+import { Scheduler } from './scheduler.ts';
 import { SettingsEditor } from './server-settings.ts';
 import { Servers } from './servers.ts';
 import type { Services } from './services.ts';
@@ -48,13 +53,17 @@ export interface AppOptions {
   /** Tests and development run this script instead of Java. */
   fakeServer?: string | null;
   hostMemory?: () => HostMemory;
+  /** The clock of the schedules. */
+  now?: () => number;
 }
 
 export interface App {
   fastify: FastifyInstance;
   services: Services;
   api: Api;
-  /** Connects to the supervisor and starts listening. */
+  /** Connects to the supervisor and finishes what a restart cut off. */
+  prepare(): Promise<void>;
+  /** Prepares, starts listening and runs schedules. */
   start(): Promise<void>;
   close(): Promise<void>;
 }
@@ -77,13 +86,19 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const servers = new Servers({ store, supervisor, jobs, java, accounts, log, ...(options.hostMemory ? { hostMemory: options.hostMemory } : {}) });
   const ports = new Ports(store, config.mcPorts, () => servers.running());
   servers.usePorts(ports);
+  const kv = new KeyValue(db);
+  const audit = new Audit(db);
+  const restic = new Restic(config.dataDir, config.backupsDir);
+  const backups = new Backups({ db, kv, jobs, store, servers, restic, backupsDir: config.backupsDir, log });
+  const restores = new Restores({ store, servers, jobs, backups, restic, supervisor, log });
+  const scheduler = new Scheduler({ db, store, servers, backups, jobs, audit, timeZone: config.timeZone, log, ...(options.now ? { now: options.now } : {}) });
   return {
     config,
     log,
     db,
-    kv: new KeyValue(db),
+    kv,
     accounts,
-    audit: new Audit(db),
+    audit,
     jobs,
     java,
     store,
@@ -91,7 +106,11 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     servers,
     players: new PlayerLists(servers, (id) => store.dir(id)),
     settings: new SettingsEditor(store, servers, ports),
-    importer: new Importer(store, servers, ports),
+    importer: new Importer(store, servers, ports, scheduler),
+    restic,
+    backups,
+    restores,
+    scheduler,
     supervisor,
   };
 }
@@ -123,6 +142,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
   accountRoutes(api, services);
   serverRoutes(api, services);
   fileRoutes(api, services);
+  backupRoutes(api, services);
   api.file({ path: '/openapi.json', access: 'user', summary: 'This description of the API' }, (ctx) =>
     ctx.reply.type('application/json').send(JSON.stringify(createOpenApi(api.routes, APP_VERSION))),
   );
@@ -130,18 +150,26 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
   live.register(fastify);
   await registerWeb(fastify);
 
+  const prepare = async () => {
+    await services.supervisor.connectWithRetry();
+    await services.restores.cleanUp(services.jobs.takeInterrupted());
+  };
   let closing: Promise<void> | null = null;
   return {
     fastify,
     services,
     api,
+    prepare,
     async start() {
-      await services.supervisor.connectWithRetry();
+      await prepare();
       await fastify.listen({ host: config.host, port: config.port });
+      services.scheduler.start();
     },
     close() {
       closing ??= (async () => {
         live.close();
+        services.scheduler.close();
+        services.restic.close();
         services.servers.close();
         await fastify.close();
         services.supervisor.close();

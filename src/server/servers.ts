@@ -383,6 +383,29 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     return line;
   }
 
+  /** Sends a command and waits until the server writes the answer to its console. */
+  async commandAndWait(id: string, text: string, answer: RegExp, limitMs: number): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+        this.supervisor.off('console', onConsole);
+        this.supervisor.off('state', onState);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onConsole = (from: string, lines: ConsoleLine[]) => {
+        if (from === id && lines.some((line) => line.stream === 'out' && answer.test(logMessage(line.text) ?? ''))) finish();
+      };
+      const onState = (status: ServerProcessStatus) => {
+        if (status.id === id && !isUp(status.state)) finish(conflict('The server stopped before it finished.', 'not-running'));
+      };
+      const timer = setTimeout(() => finish(conflict(`The server did not finish "${text}" in time.`, 'no-answer')), limitMs);
+      this.supervisor.on('console', onConsole);
+      this.supervisor.on('state', onState);
+      this.command(id, text).catch(finish);
+    });
+  }
+
   async acceptEula(id: string): Promise<void> {
     const file = path.join(this.store.dir(id), 'eula.txt');
     if (!(await eulaAccepted(this.store.dir(id)))) await writeFileAtomic(file, EULA_TEXT);

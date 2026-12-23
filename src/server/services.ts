@@ -1,12 +1,16 @@
 import type { AppConfig } from '../supervisor/config.ts';
 import type { Accounts, SessionUser } from './accounts.ts';
 import type { Audit } from './audit.ts';
+import type { Backups } from './backups.ts';
 import type { Db, KeyValue } from './db.ts';
 import type { Importer } from './importer.ts';
 import type { JavaManager } from './java.ts';
 import type { Jobs } from './jobs.ts';
 import type { PlayerLists } from './players.ts';
 import type { Ports } from './ports.ts';
+import type { Restic } from './restic.ts';
+import type { Restores } from './restore.ts';
+import type { Scheduler } from './scheduler.ts';
 import type { SettingsEditor } from './server-settings.ts';
 import type { Servers } from './servers.ts';
 import type { ServerStore } from './store.ts';
@@ -28,6 +32,10 @@ export interface Services {
   players: PlayerLists;
   settings: SettingsEditor;
   importer: Importer;
+  restic: Restic;
+  backups: Backups;
+  restores: Restores;
+  scheduler: Scheduler;
   supervisor: SupervisorClient;
 }
 

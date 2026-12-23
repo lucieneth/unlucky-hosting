@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { InjectOptions } from 'fastify';
 import { createApp, type App } from '../src/server/app.ts';
@@ -8,6 +8,9 @@ import type { HostMemory } from '../src/supervisor/memory.ts';
 import { Supervisor } from '../src/supervisor/supervisor.ts';
 import { FAKE_SERVER, tempDir, waitFor, writeFakeServer, type FakeServerOptions } from './helpers.ts';
 import { makeZip } from './zip.ts';
+
+/** Downloaded once and checked by the application itself. */
+const RESTIC_CACHE = path.resolve(import.meta.dirname, `../.dev/test-tools-${process.platform}`);
 
 export const PASSWORD = 'correct horse battery';
 
@@ -27,6 +30,8 @@ export interface TestApp {
   memory: HostMemory;
   logs: string[];
   firstPort: number;
+  /** Moves the clock of the schedules forward. */
+  clockOffset: number;
   /** Not signed in. */
   guest: Caller;
   /** Signed in as the first admin. */
@@ -36,6 +41,10 @@ export interface TestApp {
   folder(id: string, options?: Partial<FakeServerOptions>): string;
   importServer(id: string, options?: Partial<FakeServerOptions>, body?: Record<string, unknown>): Promise<string>;
   state(id: string, wanted: string): Promise<unknown>;
+  /** Waits until a job ends and returns it. */
+  job(jobId: string): Promise<{ status: string; message: string | null; error: string | null }>;
+  /** Makes the backup tool available without downloading it every time. */
+  useRestic(): Promise<void>;
   console(id: string): Promise<string>;
   restartWeb(): Promise<void>;
   close(): Promise<void>;
@@ -46,7 +55,8 @@ export const tokenOf = (answer: Answer) => /uh_session=([^;]+)/.exec(String(answ
 /** The whole application in one process, with the fake server in place of Java. */
 export async function startTestApp(): Promise<TestApp> {
   const temp = tempDir();
-  const firstPort = 20_000 + Math.floor(Math.random() * 2_000) * 10;
+  // Every test process has its own hundred of ports. Windows reserves some ranges from 27 860 up.
+  const firstPort = 20_000 + (Number(process.env['VITEST_POOL_ID'] ?? 0) % 70) * 100 + Math.floor(Math.random() * 10) * 10;
   const config = loadConfig({
     UH_DEV: '1',
     DATA_DIR: path.join(temp.dir, 'data'),
@@ -64,13 +74,14 @@ export async function startTestApp(): Promise<TestApp> {
   const supervisor = new Supervisor({ config, release: null, restartWeb: () => undefined, log, options: { restartDelayMs: 30 } });
   await supervisor.listen();
 
+  const test = { config, supervisor, memory, logs, firstPort, clockOffset: 0 } as TestApp;
   const start = async () => {
-    const app = await createApp(config, { log, fakeServer: FAKE_SERVER, hostMemory: () => memory });
-    await app.services.supervisor.connectWithRetry();
+    const app = await createApp(config, { log, fakeServer: FAKE_SERVER, hostMemory: () => memory, now: () => Date.now() + test.clockOffset });
+    await app.prepare();
     await app.fastify.ready();
     return app;
   };
-  const test = { app: await start(), config, supervisor, memory, logs, firstPort } as TestApp;
+  test.app = await start();
 
   const caller =
     (token: string | null): Caller =>
@@ -129,6 +140,19 @@ export async function startTestApp(): Promise<TestApp> {
   };
   test.state = (id, wanted) =>
     waitFor(async () => (await test.admin('GET', `/servers/${id}`)).body.state === wanted, `${id} to be ${wanted}`);
+  test.job = async (jobId) => {
+    const find = () => test.app.services.db.prepare('SELECT status, message, error FROM jobs WHERE id = ?').get(jobId) as any;
+    await waitFor(() => find()?.status !== 'running', `job ${jobId} to end`, 60_000);
+    return find();
+  };
+  test.useRestic = async () => {
+    const tools = path.join(config.dataDir, 'tools');
+    if (existsSync(RESTIC_CACHE)) cpSync(RESTIC_CACHE, tools, { recursive: true });
+    else {
+      await test.app.services.restic.ensure(() => undefined);
+      cpSync(tools, RESTIC_CACHE, { recursive: true });
+    }
+  };
   test.console = async (id) => (await test.app.services.supervisor.consoleLines(id)).map((line) => line.text).join('\n');
   test.restartWeb = async () => {
     await test.app.close();
