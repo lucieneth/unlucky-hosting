@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { SupervisorClient } from '../../src/server/supervisor-client.ts';
@@ -143,6 +144,30 @@ test('servers get a clean environment', async () => {
     if (process.platform !== 'win32') expect(line).toBe('HOME,LANG,PATH,TZ');
   } finally {
     delete process.env.UH_TEST_SECRET;
+  }
+});
+
+test('arguments reach a server as they are, no shell reads them', async () => {
+  const spec = await addServer('smp');
+  const strange = ['a b', '$HOME', '%PATH%', '`echo x`', '$(echo x)', '"quoted"', '; echo x', '&& echo x', '| more', '> made-by-a-shell.txt', '*'];
+  await client.call('start', { id: 'smp', spec: { ...spec, args: [...spec.args, ...strange] } });
+  await state('smp', 'running');
+  await client.call('write', { id: 'smp', line: 'args' });
+  const line = await waitFor(async () => /ARGS (.*)/.exec(await text('smp'))?.[1], 'the arguments');
+  expect((JSON.parse(line) as string[]).slice(-strange.length)).toEqual(strange);
+  expect(existsSync(path.join(temp.dir, 'smp', 'made-by-a-shell.txt'))).toBe(false);
+});
+
+test('no part of the application starts a program through a shell', () => {
+  const root = path.resolve(import.meta.dirname, '../../src');
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file));
+  const users = files.map((file) => ({ file, source: readFileSync(path.join(root, file), 'utf8') })).filter(({ source }) => source.includes('child_process'));
+  expect(users.length).toBeGreaterThan(3);
+  for (const { file, source } of users) {
+    const imported = /import \{([^}]*)\} from 'node:child_process'/.exec(source)?.[1] ?? 'something else';
+    const names = imported.split(',').map((name) => name.trim().replace(/^type /, ''));
+    expect(names.filter((name) => !['spawn', 'execFile', 'fork', 'ChildProcess'].includes(name)), file).toEqual([]);
+    expect(source, file).not.toMatch(/shell:(?!\s*false)/);
   }
 });
 
