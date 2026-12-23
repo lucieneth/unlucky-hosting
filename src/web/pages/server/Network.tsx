@@ -6,7 +6,7 @@ import { attempt, toast } from '../../components/toasts.tsx';
 import { Button, Field, IconButton, LoadState, Notice, Section, Select, TextInput } from '../../components/ui.tsx';
 import { api, serverPath } from '../../lib/api.ts';
 import { useAction, useLoad } from '../../lib/hooks.ts';
-import { PORT_PURPOSE, PortSelect } from '../Ports.tsx';
+import { PORT_PURPOSE, PortSelect, RegisterPortButton } from '../Ports.tsx';
 import type { SettingsProps } from './Settings.tsx';
 
 function AddPortDialog({ ports, path, onDone, onClose }: { ports: PortOverview; path: string; onDone: () => Promise<unknown>; onClose: () => void }) {
@@ -49,6 +49,7 @@ export function NetworkSettings({ server, settings, loaded }: SettingsProps) {
   const [removing, setRemoving] = useState<ServerPort | null>(null);
   const action = useAction();
   const others = settings.ports.filter((entry) => entry.purpose !== 'game');
+  const unregistered = overview.data?.ports.filter((row) => row.unregistered && row.serverId === server.id) ?? [];
   const isUp = server.processState !== 'stopped' && server.processState !== 'crashed';
   const reload = () => Promise.all([loaded.reload(), overview.reload()]);
 
@@ -92,7 +93,7 @@ export function NetworkSettings({ server, settings, loaded }: SettingsProps) {
           </Button>
         }
       >
-        {others.length === 0 ? (
+        {others.length + unregistered.length === 0 ? (
           <p className="text-muted">Voice chat or a web map needs its own port. There are none yet.</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
@@ -103,6 +104,15 @@ export function NetworkSettings({ server, settings, loaded }: SettingsProps) {
                   {entry.label} {entry.label !== PORT_PURPOSE[entry.purpose] && <span className="text-sm text-muted">({PORT_PURPOSE[entry.purpose]})</span>}
                 </span>
                 <IconButton icon={Trash2} label={`Remove port ${entry.port}`} onClick={() => setRemoving(entry)} />
+              </li>
+            ))}
+            {unregistered.map((row) => (
+              <li key={row.port} className="flex items-center gap-3 rounded-lg border border-line bg-page/50 py-1.5 pr-1.5 pl-3">
+                <span className="font-mono">{row.port}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  {row.label ?? PORT_PURPOSE[row.purpose ?? 'other']} <span className="block text-sm text-warn">Open, but not registered yet</span>
+                </span>
+                <RegisterPortButton row={row} serverId={server.id} reload={reload} />
               </li>
             ))}
           </ul>

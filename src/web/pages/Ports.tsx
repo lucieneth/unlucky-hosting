@@ -34,6 +34,17 @@ export function PortSelect({ ports, value, own, onChange, ...rest }: { ports: Po
   );
 }
 
+/** For a port that a server opened on its own. */
+export function RegisterPortButton({ row, serverId, reload }: { row: PortRow; serverId: string; reload: () => Promise<unknown> }) {
+  const purpose = row.purpose === 'game' || !row.purpose ? 'other' : row.purpose;
+  const register = () => api.post(serverPath(serverId, '/ports'), { port: row.port, purpose, label: row.label ?? PORT_PURPOSE[purpose] }).then(reload);
+  return (
+    <Button small icon={Plus} aria-label={`Register port ${row.port}`} onClick={() => void attempt(register(), 'Registered.')}>
+      Register
+    </Button>
+  );
+}
+
 function Row({ row, reload }: { row: PortRow; reload: () => Promise<void> }) {
   const canBlock = row.status === 'free' || row.status === 'blocked';
   return (
@@ -41,15 +52,17 @@ function Row({ row, reload }: { row: PortRow; reload: () => Promise<void> }) {
       <td className="py-2 pr-3 font-mono">{row.port}</td>
       <td className={cx('py-2 pr-3 font-bold whitespace-nowrap', STATUS[row.status].className)}>{STATUS[row.status].word}</td>
       <td className="w-full py-2 pr-3">
-        {row.serverId ? (
-          <Link to={`/servers/${encodeURIComponent(row.serverId)}/settings/network`} className="font-semibold hover:text-main">
-            {row.serverName}
-          </Link>
-        ) : (
-          row.serverName
-        )}
-        {(row.label || row.purpose) && <span className="text-muted"> {row.label ?? PORT_PURPOSE[row.purpose!]}</span>}
-        {row.protocols.length > 0 && <Chip className="ml-2 py-0">{row.protocols.map((protocol) => protocol.toUpperCase()).join(' + ')}</Chip>}
+        <div className="flex flex-wrap items-center gap-x-1.5">
+          {row.serverId ? (
+            <Link to={`/servers/${encodeURIComponent(row.serverId)}/settings/network`} className="font-semibold hover:text-main">
+              {row.serverName}
+            </Link>
+          ) : (
+            row.serverName
+          )}
+          {(row.label || row.purpose) && <span className="text-muted">{row.label ?? PORT_PURPOSE[row.purpose!]}</span>}
+          {row.protocols.length > 0 && <Chip className="py-0">{row.protocols.map((protocol) => protocol.toUpperCase()).join(' + ')}</Chip>}
+        </div>
         {row.unregistered && <span className="block text-sm text-warn">Not registered yet</span>}
       </td>
       <td className="py-1 text-right">
@@ -58,15 +71,7 @@ function Row({ row, reload }: { row: PortRow; reload: () => Promise<void> }) {
             {row.status === 'free' ? 'Block' : 'Unblock'}
           </Button>
         )}
-        {row.unregistered && row.serverId && (
-          <Button
-            small
-            icon={Plus}
-            onClick={() => void attempt(api.post(serverPath(row.serverId!, '/ports'), { port: row.port, purpose: row.purpose === 'game' || !row.purpose ? 'other' : row.purpose, label: row.label ?? 'Other' }).then(reload), 'Registered.')}
-          >
-            Register
-          </Button>
-        )}
+        {row.unregistered && row.serverId && <RegisterPortButton row={row} serverId={row.serverId} reload={reload} />}
       </td>
     </tr>
   );
