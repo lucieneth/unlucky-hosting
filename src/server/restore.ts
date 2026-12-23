@@ -80,6 +80,7 @@ export class Restores {
       await backups.backUp(id, 'before-restore', '', job);
       job.update('Restoring…', 0);
       await rm(staging, { recursive: true, force: true });
+      await rm(this.temporary('old', id), { recursive: true, force: true });
       const progress = (fraction: number) => job.update('Restoring…', fraction);
       if (scope === 'server') {
         await restic.restore(backupId, '/', staging, progress);
@@ -91,9 +92,14 @@ export class Restores {
       job.remember(state);
       await this.swap(id, state);
     } catch (error) {
+      if (state.swapping) await this.undoSwap(id, state).catch((reason: unknown) => log(`Could not put the files of ${id} back: ${errorMessage(reason)}`));
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
-      if (!state.swapping) await this.startAgain(id, state, job);
+      await this.startAgain(id, state, job);
       throw error;
+    }
+    // A copy of the old files is in the backup made right before. What can not be removed now is removed after the next start.
+    for (const folder of [staging, this.temporary('old', id)]) {
+      await rm(folder, { recursive: true, force: true }).catch((error: unknown) => log(`Could not remove ${folder}: ${errorMessage(error)}`));
     }
     const problem = await this.startAgain(id, state, job);
     await backups.refresh().catch((error: unknown) => log(`Reading the list of backups failed: ${errorMessage(error)}`));
@@ -149,10 +155,23 @@ export class Restores {
         }
         if (isStaged) await rename(path.join(staging, name), path.join(dir, name));
       }
-      await rm(staging, { recursive: true, force: true });
     }
-    // A copy of these files is in the backup made right before.
-    await rm(old, { recursive: true, force: true });
+  }
+
+  /** When the disk refuses a rename halfway, the server keeps the files it had. */
+  private async undoSwap(id: string, state: RestoreState): Promise<void> {
+    const dir = this.options.store.dir(id);
+    const staging = this.temporary('restore', id);
+    const old = this.temporary('old', id);
+    if (state.scope === 'server') {
+      if (!(await exists(dir)) && (await exists(old))) await rename(old, dir);
+      return;
+    }
+    for (const name of state.worlds) {
+      const isFinished = state.restored.includes(name) && !(await exists(path.join(staging, name)));
+      if (isFinished) await rm(path.join(dir, name), { recursive: true, force: true });
+      if (await exists(path.join(old, name))) await rename(path.join(old, name), path.join(dir, name));
+    }
   }
 
   /** An older backup may hold another version of the game. The port, memory and name stay as they are set now. */

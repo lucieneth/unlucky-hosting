@@ -1,9 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApp, type TestApp } from '../app.ts';
 import { waitFor } from '../helpers.ts';
 import { serverFiles } from '../server-files.ts';
+
+/** Lets a test decide which rename the disk refuses. */
+const disk = vi.hoisted(() => ({ refuses: (_target: string): boolean => false }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  const rename: typeof real.rename = async (from, to) => {
+    if (disk.refuses(String(to))) throw new Error('No space left on device.');
+    await real.rename(from, to);
+  };
+  return { ...real, rename, default: { ...real, rename } };
+});
 
 let test: TestApp;
 const { file, overview, run, write, read, start } = serverFiles(() => test);
@@ -61,6 +72,40 @@ describe('interrupted work', () => {
     await test.restartWeb();
     expect(read('halfway', 'world/level.dat')).toBe('restored');
     expect(readdirSync(serversDir).filter((name) => name.startsWith('.'))).toEqual([]);
+  });
+});
+
+describe('a disk that refuses to swap the files', () => {
+  it.each(['server', 'world'] as const)('keeps the files as they were and starts the server again (%s)', async (scope) => {
+    const id = await test.importServer(`full-${scope}`, { port: test.firstPort + (scope === 'server' ? 3 : 4), properties: { 'level-name': 'world' } });
+    write(id, 'world/level.dat', 'level 1');
+    write(id, 'world_nether/DIM-1/a.mca', 'nether 1');
+    expect(await run('POST', `/servers/${id}/backups`, { note: '' })).toMatchObject({ status: 'done' });
+    const backup = (await overview(id)).backups[0]!;
+    write(id, 'world/level.dat', 'level 2');
+    write(id, 'world_nether/DIM-1/a.mca', 'nether 2');
+    await start(id);
+
+    let refused = 0;
+    const target = scope === 'server' ? file(id) : file(id, 'world_nether');
+    disk.refuses = (to) => path.resolve(to) === path.resolve(target) && refused++ === 0;
+    try {
+      expect(await run('POST', `/servers/${id}/backups/${backup.id}/restore`, { scope })).toMatchObject({ status: 'failed', error: 'No space left on device.' });
+    } finally {
+      disk.refuses = () => false;
+    }
+    expect(refused).toBeGreaterThan(0);
+    expect(read(id, 'world/level.dat')).toBe('level 2');
+    expect(read(id, 'world_nether/DIM-1/a.mca')).toBe('nether 2');
+    await test.state(id, 'running');
+
+    expect(await run('POST', `/servers/${id}/backups/${backup.id}/restore`, { scope })).toMatchObject({ status: 'done' });
+    expect(read(id, 'world/level.dat')).toBe('level 1');
+    expect(read(id, 'world_nether/DIM-1/a.mca')).toBe('nether 1');
+    expect(readdirSync(test.config.serversDir).filter((name) => name.startsWith('.'))).toEqual([]);
+    await test.state(id, 'running');
+    await test.admin('POST', `/servers/${id}/stop`, {});
+    await test.state(id, 'stopped');
   });
 });
 
