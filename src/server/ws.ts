@@ -12,6 +12,7 @@ const HEARTBEAT_MS = 30_000;
 /** A browser that stopped reading must not fill the memory of the server. */
 const MAX_WAITING_BYTES = 8 * 1024 * 1024;
 export const CLOSE_SIGNED_OUT = 4401;
+const CLOSE_RESTART = 1012;
 
 interface Watch {
   serverId: string;
@@ -41,7 +42,10 @@ export class LiveUpdates {
     services.jobs.on('job', (job) => this.jobChanged(job));
     services.supervisor.on('console', (id, lines) => this.consoleLines(id, lines));
     services.supervisor.on('connected', () => {
-      for (const client of this.clients) if (client.watch) void this.watch(client, client.watch.serverId);
+      for (const client of this.clients) {
+        // When the supervisor goes away again, the browser connects anew and asks for the console by itself.
+        if (client.watch) this.watch(client, client.watch.serverId).catch(() => client.socket.close(CLOSE_RESTART));
+      }
     });
   }
 
@@ -62,7 +66,7 @@ export class LiveUpdates {
   close(): void {
     if (this.serversTimer) clearTimeout(this.serversTimer);
     if (this.heartbeat) clearInterval(this.heartbeat);
-    for (const { socket } of this.clients) socket.close(1012);
+    for (const { socket } of this.clients) socket.close(CLOSE_RESTART);
   }
 
   private connected(socket: WebSocket, token: string): void {

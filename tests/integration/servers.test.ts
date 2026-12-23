@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import type { ServerMessage } from '../../src/shared/api.ts';
 import { startTestApp, type TestApp } from '../app.ts';
@@ -297,5 +297,23 @@ describe('live updates', () => {
     expect(await live.closed).toBe(4401);
     await stop('plimbus');
     await stop('second');
+  });
+
+  test('survives a supervisor that goes away again right after coming back', async () => {
+    const person = await app.person('Wendy', [{ serverId: 'plimbus', role: 'operator' }]);
+    const live = await connect(person.token);
+    live.send({ type: 'watch-console', serverId: 'plimbus' });
+    await waitFor(() => live.messages.some((message) => message.type === 'console-start'));
+
+    const { supervisor } = app.app.services;
+    const lost = vi.spyOn(supervisor, 'consoleLines').mockRejectedValue(new Error('The connection was lost.'));
+    supervisor.emit('connected', { protocol: 1, pid: 1, release: null, servers: [] });
+    expect(await live.closed).toBe(1012);
+    lost.mockRestore();
+
+    const again = await connect(person.token);
+    again.send({ type: 'watch-console', serverId: 'plimbus' });
+    await waitFor(() => again.messages.some((message) => message.type === 'console-start'));
+    again.socket.close();
   });
 });
