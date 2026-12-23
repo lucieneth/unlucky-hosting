@@ -6,9 +6,9 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { z } from 'zod';
 import { ApiError, errorMessage } from './errors.ts';
-import { APP_VERSION } from './version.ts';
+import { USER_AGENT } from './version.ts';
 
-const HEADERS = { 'user-agent': `lucieneth/unlucky-hosting/${APP_VERSION}` };
+const HEADERS = { 'user-agent': USER_AGENT };
 const IDLE_TIMEOUT_MS = 30_000;
 
 const failed = (url: string, reason: string) =>
