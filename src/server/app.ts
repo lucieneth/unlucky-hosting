@@ -14,6 +14,7 @@ import { Accounts } from './accounts.ts';
 import { Audit } from './audit.ts';
 import { Backups } from './backups.ts';
 import { KeyValue, openDb } from './db.ts';
+import { Dns } from './dns.ts';
 import { notFound } from './errors.ts';
 import { Hangar } from './hangar.ts';
 import { Api, toApiError } from './http.ts';
@@ -31,6 +32,7 @@ import { Restic } from './restic.ts';
 import { Restores } from './restore.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { backupRoutes } from './routes/backups.ts';
+import { dnsRoutes } from './routes/dns.ts';
 import { fileRoutes } from './routes/files.ts';
 import { modRoutes } from './routes/mods.ts';
 import { serverRoutes } from './routes/servers.ts';
@@ -120,6 +122,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const scheduler = new Scheduler({ db, store, servers, backups, mods, jobs, audit, timeZone: config.timeZone, log, ...pick(options, 'now') });
   const sleep = new Sleep({ store, servers, supervisor, jobs, scheduler, audit, log, ...pick(options, 'now') });
   servers.useKeeper(sleep);
+  const dns = new Dns({ db, kv, store, servers, audit, log, ...pick(options, 'now') });
   const sources = new SoftwareSources();
   const installer = new Installer(java);
   const release = options.release === undefined ? runningRelease(config.dataDir, path.dirname(fileURLToPath(import.meta.url))) : options.release;
@@ -146,6 +149,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     mods,
     scheduler,
     sleep,
+    dns,
     supervisor,
     updater: new Updater({ config, running: release, db, dbFile: DB_FILE, kv, jobs, supervisor, log }),
   };
@@ -185,6 +189,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
   fileRoutes(api, services);
   modRoutes(api, services);
   backupRoutes(api, services);
+  dnsRoutes(api, services);
   updateRoutes(api, services);
   api.file({ path: '/openapi.json', access: 'user', summary: 'This description of the API' }, (ctx) =>
     ctx.reply.type('application/json').send(JSON.stringify(createOpenApi(api.routes, APP_VERSION))),
@@ -213,12 +218,14 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
       if (options.trial) return;
       services.sleep.start();
       services.scheduler.start();
+      services.dns.start();
     },
     close() {
       closing ??= (async () => {
         live.close();
         services.scheduler.close();
         await services.sleep.close();
+        await services.dns.close();
         services.restic.close();
         services.servers.close();
         await fastify.close();

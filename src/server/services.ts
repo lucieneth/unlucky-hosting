@@ -3,6 +3,7 @@ import type { Accounts, SessionUser } from './accounts.ts';
 import type { Audit } from './audit.ts';
 import type { Backups } from './backups.ts';
 import type { Db, KeyValue } from './db.ts';
+import type { Dns } from './dns.ts';
 import type { Importer } from './importer.ts';
 import type { JavaManager } from './java.ts';
 import type { Jobs } from './jobs.ts';
@@ -45,6 +46,7 @@ export interface Services {
   mods: Mods;
   scheduler: Scheduler;
   sleep: Sleep;
+  dns: Dns;
   supervisor: SupervisorClient;
   updater: Updater;
 }

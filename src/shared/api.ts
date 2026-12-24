@@ -258,6 +258,44 @@ export const PerformanceBody = z.object({
 });
 export const SleepBody = z.object({ sleepAfter: SleepAfter.optional(), sleepWake: WhoCanWake.optional() });
 export const MainPortBody = z.object({ port: portNumber });
+
+// Addresses in Cloudflare
+
+export const DnsAddress = z.enum(['public', 'private', 'tailscale']).describe('Which IP address of this machine players connect to');
+export const ServerDns = z.object({
+  /** Null while Cloudflare is not connected. */
+  zone: z.string().nullable(),
+  enabled: z.boolean(),
+  subdomain: z.string(),
+  address: DnsAddress,
+  ip: z.string().nullable(),
+  state: z.enum(['off', 'waiting', 'ready', 'failed']),
+  problem: z.string().nullable(),
+});
+export const DnsStatus = z.object({
+  zone: z.string().nullable(),
+  publicIp: z.string().nullable(),
+  privateIp: z.string().nullable(),
+  tailscaleIp: z.string().nullable(),
+  defaultAddress: DnsAddress,
+  automatic: z.boolean(),
+  problem: z.string().nullable(),
+  servers: z.array(z.object({ id: z.string(), name: z.string(), dns: ServerDns })),
+});
+const dnsToken = z.string().trim().min(20, 'That does not look like an API token.').max(300).regex(/^[\x21-\x7e]+$/, 'That does not look like an API token.');
+const optionalIp = z.string().trim().min(7).max(15).nullable();
+export const DnsTokenBody = z.object({ token: dnsToken });
+export const DnsZone = z.object({ id: z.string(), name: z.string() });
+export const DnsConnectBody = z.object({ token: dnsToken, zoneId: z.string().regex(/^[0-9a-f]{32}$/) });
+export const DnsDisconnectBody = z.object({ removeRecords: z.boolean() });
+export const DnsOptionsBody = z.object({
+  privateIp: optionalIp,
+  tailscaleIp: optionalIp,
+  defaultAddress: DnsAddress,
+  automatic: z.boolean().describe('New servers get an address by themselves'),
+});
+export const ServerDnsBody = z.object({ enabled: z.boolean(), subdomain: z.string().trim().max(200), address: DnsAddress });
+
 export const AddPortBody = z.object({
   port: portNumber.optional().describe('The lowest free port when left out'),
   purpose: z.enum(['voice', 'map', 'other']),
@@ -509,6 +547,12 @@ export type PlayerEntry = z.infer<typeof PlayerEntry>;
 export type Players = z.infer<typeof Players>;
 export type PlayerAction = z.infer<typeof PlayerAction>;
 export type ServerPort = z.infer<typeof ServerPort>;
+export type DnsAddress = z.infer<typeof DnsAddress>;
+export type ServerDns = z.infer<typeof ServerDns>;
+export type DnsStatus = z.infer<typeof DnsStatus>;
+export type DnsZone = z.infer<typeof DnsZone>;
+export type DnsOptionsBody = z.infer<typeof DnsOptionsBody>;
+export type ServerDnsBody = z.infer<typeof ServerDnsBody>;
 export type ServerSettings = z.infer<typeof ServerSettings>;
 export type PortStatus = z.infer<typeof PortStatus>;
 export type PortRow = z.infer<typeof PortRow>;

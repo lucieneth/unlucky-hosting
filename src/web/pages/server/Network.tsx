@@ -1,11 +1,13 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import type { PortOverview, ServerPort, ServerSettings } from '../../../shared/api.ts';
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
+import type { PortOverview, ServerDns, ServerPort, ServerSettings } from '../../../shared/api.ts';
 import { ConfirmDialog } from '../../components/dialog.tsx';
+import { ADDRESS_HINTS, AddressSelect, DnsState } from '../../components/dns.tsx';
 import { attempt, toast } from '../../components/toasts.tsx';
-import { Button, Field, IconButton, LoadState, Notice, Section, Select, TextInput } from '../../components/ui.tsx';
+import { Button, Field, IconButton, LoadState, Notice, Section, Select, Switch, TextInput } from '../../components/ui.tsx';
 import { api, serverPath } from '../../lib/api.ts';
-import { useAction, useLoad } from '../../lib/hooks.ts';
+import { useAction, useLoad, type Loaded } from '../../lib/hooks.ts';
 import { PORT_PURPOSE, PortSelect, RegisterPortButton } from '../Ports.tsx';
 import type { SettingsProps } from './Settings.tsx';
 
@@ -42,8 +44,71 @@ function AddPortDialog({ ports, path, onDone, onClose }: { ports: PortOverview; 
   );
 }
 
+function AddressForm({ dns, path, onDone }: { dns: ServerDns; path: string; onDone: (dns: ServerDns) => void }) {
+  const [enabled, setEnabled] = useState(dns.enabled);
+  const [subdomain, setSubdomain] = useState(dns.subdomain);
+  const [address, setAddress] = useState(dns.address);
+  const action = useAction();
+  const isSame = enabled === dns.enabled && (!enabled || (subdomain === dns.subdomain && address === dns.address));
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    void action.run(async () => {
+      const saved = await api.put<ServerDns>(path, { enabled, subdomain, address });
+      onDone(saved);
+      setSubdomain(saved.subdomain);
+      if (saved.state === 'ready') toast.good('Saved. New addresses can take a few minutes to work everywhere.');
+      if (saved.state === 'off') toast.good('Saved.');
+    });
+  };
+  return (
+    <form onSubmit={save} className="flex flex-col gap-4">
+      <Switch checked={enabled} onChange={setEnabled} label="Keep the address in Cloudflare" hint="The records are added, updated and removed by themselves. Players do not have to type the port." />
+      {enabled && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name" hint={`${subdomain || 'name'}.${dns.zone}`}>
+            {(props) => <TextInput {...props} required maxLength={200} autoCapitalize="none" value={subdomain} onChange={(event) => setSubdomain(event.target.value)} />}
+          </Field>
+          <Field label="IP address" hint={ADDRESS_HINTS[address]}>
+            {(props) => <AddressSelect {...props} value={address} onChange={setAddress} />}
+          </Field>
+        </div>
+      )}
+      {dns.problem && <Notice kind="bad">{dns.problem}</Notice>}
+      {action.error && <Notice kind="bad">{action.error}</Notice>}
+      <div className="flex justify-end">
+        <Button type="submit" busy={action.busy} disabled={isSame}>
+          Save address
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function AddressSection({ loaded, path }: { loaded: Loaded<ServerDns>; path: string }) {
+  const { data, error, reload, set } = loaded;
+  return (
+    <Section title="Address" action={data?.enabled && <DnsState dns={data} />}>
+      {!data ? (
+        <LoadState error={error} reload={reload} />
+      ) : data.zone ? (
+        <AddressForm dns={data} path={path} onDone={set} />
+      ) : (
+        <p className="text-muted">
+          Connect Cloudflare in{' '}
+          <Link to="/settings/addresses" className="text-main underline">
+            Addresses
+          </Link>{' '}
+          and this server can get an address like smp.example.com.
+        </p>
+      )}
+    </Section>
+  );
+}
+
 export function NetworkSettings({ server, settings, loaded }: SettingsProps) {
   const overview = useLoad<PortOverview>('/ports');
+  const dnsPath = serverPath(server.id, '/dns');
+  const dns = useLoad<ServerDns>(dnsPath, 10_000);
   const [port, setPort] = useState(server.port);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ServerPort | null>(null);
@@ -73,8 +138,14 @@ export function NetworkSettings({ server, settings, loaded }: SettingsProps) {
           <Field label="Port">{(props) => <PortSelect {...props} ports={overview.data!} value={port} own={server.port} onChange={setPort} />}</Field>
           {port !== server.port && (
             <Notice kind="warn">
-              Players will need the new address. Change the DNS record or tell them the new port
-              {server.playerAddress && <>, and update {server.playerAddress} in General</>}.
+              {dns.data?.enabled ? (
+                <>The record in Cloudflare changes by itself. If players come from the internet, forward the new port in your router.</>
+              ) : (
+                <>
+                  Players will need the new address. Change the DNS record or tell them the new port
+                  {server.playerAddress && <>, and update {server.playerAddress} in General</>}.
+                </>
+              )}
             </Notice>
           )}
           {action.error && <Notice kind="bad">{action.error}</Notice>}
@@ -85,6 +156,7 @@ export function NetworkSettings({ server, settings, loaded }: SettingsProps) {
           </div>
         </form>
       </Section>
+      <AddressSection loaded={dns} path={dnsPath} />
       <Section
         title="Other ports"
         action={

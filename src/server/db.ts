@@ -166,6 +166,23 @@ const MIGRATIONS = [
   ) STRICT;
   ALTER TABLE servers ADD COLUMN mods_checked_at INTEGER;
   `,
+  // dns_records has no reference to servers, because a record outlives its server until Cloudflare confirms it is deleted.
+  `
+  CREATE TABLE dns_servers (
+    server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    subdomain TEXT NOT NULL,
+    address TEXT NOT NULL,
+    enabled INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE dns_records (
+    server_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (server_id, type)
+  ) STRICT;
+  `,
 ];
 
 export function openDb(file: string): Db {

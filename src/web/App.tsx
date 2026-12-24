@@ -13,6 +13,7 @@ const NewServerPage = lazy(() => import('./pages/NewServer.tsx'));
 const ImportPage = lazy(() => import('./pages/Import.tsx'));
 const UsersPage = lazy(() => import('./pages/Users.tsx'));
 const PortsPage = lazy(() => import('./pages/Ports.tsx'));
+const DnsPage = lazy(() => import('./pages/Dns.tsx'));
 const HistoryPage = lazy(() => import('./pages/History.tsx'));
 const ApplicationPage = lazy(() => import('./pages/Application.tsx'));
 
@@ -61,6 +62,7 @@ export function App() {
           <Route path="/new/import" element={<AdminOnly><ImportPage /></AdminOnly>} />
           <Route path="/settings/users" element={<AdminOnly><UsersPage /></AdminOnly>} />
           <Route path="/settings/ports" element={<AdminOnly><PortsPage /></AdminOnly>} />
+          <Route path="/settings/addresses" element={<AdminOnly><DnsPage /></AdminOnly>} />
           <Route path="/settings/history" element={<AdminOnly><HistoryPage /></AdminOnly>} />
           <Route path="/settings/app" element={<AdminOnly><ApplicationPage /></AdminOnly>} />
           <Route path="*" element={<NotFoundPage />} />

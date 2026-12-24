@@ -112,6 +112,16 @@ Crafty and this application cannot use the same ports at the same time. Try the 
 
 Keep the Crafty app stopped and its folders in place until you are sure that everything works. If Crafty starts with the system, turn that off, otherwise both would fight for the ports.
 
+## Addresses in Cloudflare
+
+When your domain is in Cloudflare, the application can keep the DNS records of the servers. Open **Settings → Addresses** and follow the steps there. The API token needs the permissions **Zone, DNS, Edit** and **Zone, Zone, Read** for that one domain.
+
+- Every server uses the public, private or Tailscale IP address of this machine. The public one is checked every 5 minutes. You type the other two, because the container cannot see them.
+- New servers get an address by themselves. For a server you already have, turn it on in its **Settings → Network**.
+- Players do not need to type the port. An `SRV` record tells Minecraft which one to use.
+- A record that you made yourself is never changed. If it has the name a server should get, delete it in Cloudflare or choose another name.
+- With the public address, the port still has to be forwarded in your router.
+
 ## Updating
 
 **Settings → Application** shows the current version, the new one and what changed. **Update** builds the new version next to the current one, tries it out and only then switches. Minecraft servers keep running. If the new version does not build or start, the current one stays.

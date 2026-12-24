@@ -214,6 +214,7 @@ export function serverRoutes(api: Api, services: Services): void {
     async (ctx) => {
       const from = await settings.setMainPort(ctx.serverId, ctx.body.port);
       if (from !== ctx.body.port) record(services, ctx.user, ctx.serverId, 'port.main', `Changed the port from ${from ?? 'none'} to ${ctx.body.port}`);
+      void services.dns.sync(false);
       return settings.view(ctx.serverId);
     },
   );

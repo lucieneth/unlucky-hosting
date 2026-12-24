@@ -1,4 +1,4 @@
-import { CircleUser, Clock, CloudDownload, LayoutGrid, Menu, Network, Users, X, type LucideIcon } from 'lucide-react';
+import { CircleUser, Clock, CloudDownload, Globe, LayoutGrid, Menu, Network, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import logo from '../assets/logo.webp';
@@ -62,6 +62,9 @@ function Navigation() {
               </NavItem>
               <NavItem to="/settings/ports" icon={Network}>
                 Ports
+              </NavItem>
+              <NavItem to="/settings/addresses" icon={Globe}>
+                Addresses
               </NavItem>
               <NavItem to="/settings/history" icon={Clock}>
                 History
