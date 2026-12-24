@@ -250,7 +250,8 @@ export class Backups {
     try {
       job.update('Saving the world…');
       await servers.command(serverId, 'save-off');
-      await servers.commandAndWait(serverId, 'save-all flush', /^Saved the (?:game|world)/, SAVE_LIMIT_MS);
+      // Fabric 26.4.1 can log command replies as system chat. Only accept the server's acknowledgement.
+      await servers.commandAndWait(serverId, 'save-all flush', /^(?:System chat: )?Saved the (?:game|world)$/, SAVE_LIMIT_MS);
       return await work();
     } finally {
       await this.savingOn(serverId);

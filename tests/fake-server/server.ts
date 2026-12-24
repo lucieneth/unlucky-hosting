@@ -14,6 +14,7 @@ interface Behaviour {
   startupMs: number;
   stopMs: number;
   saveMs: number;
+  systemChatSave: boolean;
   crashOnStart: boolean;
   ignoreStop: boolean;
   pauseAfterMs: number | null;
@@ -25,6 +26,7 @@ const behaviour: Behaviour = {
   startupMs: 60,
   stopMs: 20,
   saveMs: 20,
+  systemChatSave: false,
   crashOnStart: false,
   ignoreStop: false,
   pauseAfterMs: null,
@@ -151,7 +153,7 @@ function handle(line: string): void {
       log('Saving the game (this may take a moment!)');
       setTimeout(() => {
         saveWorld();
-        log('Saved the game');
+        log(behaviour.systemChatSave ? 'System chat: Saved the game' : 'Saved the game');
       }, behaviour.saveMs);
       return;
     case 'whitelist':

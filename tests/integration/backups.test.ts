@@ -50,6 +50,17 @@ describe('backup and restore', () => {
     expect(existsSync(file(id, 'world/region/r.5.5.mca'))).toBe(false);
   });
 
+  it('recognizes Fabric save confirmations logged as system chat', async () => {
+    const id = await test.importServer('fabric-save', { port: test.firstPort + 2, behaviour: { systemChatSave: true } });
+    await start(id);
+    await backUp(id);
+    const log = await test.console(id);
+    expect(log).toContain('System chat: Saved the game');
+    expect(log.indexOf('Automatic saving is now enabled')).toBeGreaterThan(log.indexOf('System chat: Saved the game'));
+    await test.admin('POST', '/servers/' + id + '/stop');
+    await test.state(id, 'stopped');
+  });
+
   it('restores only the world and leaves the rest', async () => {
     const id = await test.importServer('worlds', { port: test.firstPort + 1, properties: { 'level-name': 'my [old] world' } });
     write(id, 'my [old] world/level.dat', 'level 1');
