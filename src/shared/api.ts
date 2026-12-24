@@ -104,7 +104,9 @@ export const MaybeJobStarted = z.object({ jobId: z.string().nullable() });
 
 // Servers
 
-export const ServerState = z.enum(['stopped', 'starting', 'running', 'paused', 'stopping', 'crashed', 'working']);
+export const ServerState = z.enum(['stopped', 'starting', 'running', 'paused', 'sleeping', 'stopping', 'crashed', 'working']);
+export const WhoCanWake = z.enum(['known', 'anyone', 'nobody']);
+export const SleepAfter = z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30), z.literal(60)]).describe('Minutes without players, 0 means never');
 export const Server = z.object({
   id: z.string(),
   name: z.string(),
@@ -125,6 +127,8 @@ export const Server = z.object({
   playerAddress: z.string(),
   iconVersion: z.string().nullable(),
   needsRestart: z.boolean(),
+  /** Minutes without players after which it is put to sleep, 0 means never. */
+  sleepAfter: z.number().int(),
   backupError: z.string().nullable(),
   job: Job.nullable(),
 });
@@ -203,6 +207,10 @@ export const ServerSettings = z.object({
     java: JavaVersion,
     recommendedJava: JavaVersion.nullable(),
     jvmArgs: z.string(),
+    sleepAfter: SleepAfter,
+    sleepWake: WhoCanWake,
+    /** Why the server cannot be put to sleep although it is turned on. */
+    sleepProblem: z.string().nullable(),
   }),
   ports: z.array(ServerPort),
 });
@@ -216,6 +224,7 @@ export const PerformanceBody = z.object({
   java: JavaVersion.optional(),
   jvmArgs: z.string().max(4000).optional(),
 });
+export const SleepBody = z.object({ sleepAfter: SleepAfter.optional(), sleepWake: WhoCanWake.optional() });
 export const MainPortBody = z.object({ port: portNumber });
 export const AddPortBody = z.object({
   port: portNumber.optional().describe('The lowest free port when left out'),
@@ -395,6 +404,8 @@ export type AuditEntry = z.infer<typeof AuditEntry>;
 export type Job = z.infer<typeof Job>;
 export type Server = z.infer<typeof Server>;
 export type ServerState = z.infer<typeof ServerState>;
+export type WhoCanWake = z.infer<typeof WhoCanWake>;
+export type SleepAfter = z.infer<typeof SleepAfter>;
 export type LogFile = z.infer<typeof LogFile>;
 export type LogContent = z.infer<typeof LogContent>;
 export type ImportFolder = z.infer<typeof ImportFolder>;

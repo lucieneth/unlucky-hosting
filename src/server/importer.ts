@@ -10,7 +10,7 @@ import { addOnPorts, type Ports } from './ports.ts';
 import { writeProperties } from './properties.ts';
 import type { Scheduler } from './scheduler.ts';
 import type { Servers } from './servers.ts';
-import type { ServerRecord, ServerStore } from './store.ts';
+import { NEW_SERVER, type ServerRecord, type ServerStore } from './store.ts';
 
 const FOLDER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const RENAME = 'Rename the folder: use only letters, numbers, dashes, dots and underscores.';
@@ -126,6 +126,7 @@ export class Importer {
     }
 
     const record: ServerRecord = {
+      ...NEW_SERVER,
       id: body.folder,
       name: body.name,
       software,
@@ -136,14 +137,6 @@ export class Importer {
       launch,
       jvmArgs: launch.kind === 'jar' ? body.jvmArgs.trim() : '',
       playerAddress: body.playerAddress,
-      pendingProperties: {},
-      needsRestart: false,
-      lastStartedAt: null,
-      backupError: null,
-      lastBackupAt: null,
-      backupCheckedAt: null,
-      backupUnchanged: false,
-      backupFingerprint: null,
       createdAt: Date.now(),
     };
     this.store.add(record, [{ port: body.port, purpose: 'game', label: 'Game' }]);

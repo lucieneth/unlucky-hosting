@@ -23,6 +23,7 @@ import {
   Server,
   ServerPort,
   ServerSettings,
+  SleepBody,
   StartBody,
   SystemInfo,
   WhitelistBody,
@@ -77,8 +78,9 @@ export function serverRoutes(api: Api, services: Services): void {
   api.route(
     { method: 'POST', path: '/servers/:id/start', access: 'operator', summary: 'Start', body: StartBody, response: MaybeJobStarted },
     async (ctx) => {
-      const jobId = await servers.start(ctx.serverId, mayForce(ctx));
-      record(services, ctx.user, ctx.serverId, 'server.start', ctx.body.force ? 'Started without enough free memory' : 'Started');
+      const wasAsleep = store.get(ctx.serverId).asleep;
+      const jobId = await services.sleep.wake(ctx.serverId, mayForce(ctx));
+      record(services, ctx.user, ctx.serverId, 'server.start', ctx.body.force ? 'Started without enough free memory' : wasAsleep ? 'Woke it up' : 'Started');
       return { jobId };
     },
   );
@@ -90,6 +92,11 @@ export function serverRoutes(api: Api, services: Services): void {
       return { jobId };
     },
   );
+  api.route({ method: 'POST', path: '/servers/:id/sleep', access: 'operator', summary: 'Put an empty server to sleep', response: Empty }, async (ctx) => {
+    await services.sleep.putToSleep(ctx.serverId);
+    record(services, ctx.user, ctx.serverId, 'server.sleep', 'Put it to sleep');
+    return {};
+  });
   api.route({ method: 'POST', path: '/servers/:id/stop', access: 'operator', summary: 'Save the world and stop', response: Empty }, async (ctx) => {
     await servers.stop(ctx.serverId);
     record(services, ctx.user, ctx.serverId, 'server.stop', 'Stopped');
@@ -172,6 +179,14 @@ export function serverRoutes(api: Api, services: Services): void {
     async (ctx) => {
       const changed = await settings.setPerformance(ctx.serverId, ctx.body);
       if (changed.length > 0) record(services, ctx.user, ctx.serverId, 'settings.performance', `Changed ${changed.join(', ')}`);
+      return settings.view(ctx.serverId);
+    },
+  );
+  api.route(
+    { method: 'PATCH', path: '/servers/:id/sleep', access: 'server-admin', summary: 'Change when it falls asleep and who can wake it up', body: SleepBody, response: ServerSettings },
+    async (ctx) => {
+      const changed = settings.setSleep(ctx.serverId, ctx.body);
+      if (changed.length > 0) record(services, ctx.user, ctx.serverId, 'settings.sleep', `Changed ${changed.join(', ')}`);
       return settings.view(ctx.serverId);
     },
   );

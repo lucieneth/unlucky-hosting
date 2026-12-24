@@ -13,6 +13,7 @@ import type { Restores } from './restore.ts';
 import type { Scheduler } from './scheduler.ts';
 import type { SettingsEditor } from './server-settings.ts';
 import type { Servers } from './servers.ts';
+import type { Sleep } from './sleep.ts';
 import type { ServerStore } from './store.ts';
 import type { SupervisorClient } from './supervisor-client.ts';
 import type { Updater } from './updates.ts';
@@ -37,6 +38,7 @@ export interface Services {
   backups: Backups;
   restores: Restores;
   scheduler: Scheduler;
+  sleep: Sleep;
   supervisor: SupervisorClient;
   updater: Updater;
 }

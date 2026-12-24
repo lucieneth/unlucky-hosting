@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { JavaVersion, ServerPort, ServerSettings } from '../shared/api.ts';
+import type { JavaVersion, ServerPort, ServerSettings, SleepAfter, WhoCanWake } from '../shared/api.ts';
 import { ApiError, badRequest, conflict } from './errors.ts';
 import { readTextIfExists, writeFileAtomic } from './fs-utils.ts';
 import { recommendedJava } from './java.ts';
@@ -25,6 +25,11 @@ interface Performance {
   jvmArgs?: string | undefined;
 }
 
+interface Sleeping {
+  sleepAfter?: SleepAfter | undefined;
+  sleepWake?: WhoCanWake | undefined;
+}
+
 export class SettingsEditor {
   private readonly store: ServerStore;
   private readonly servers: Servers;
@@ -41,6 +46,18 @@ export class SettingsEditor {
     return readUserJvmArgs((await readTextIfExists(path.join(this.store.dir(record.id), USER_JVM_ARGS))) ?? '').extra;
   }
 
+  /** Returns the names of what really changed. A server that sleeps already stays asleep until somebody wakes it up. */
+  setSleep(id: string, wanted: Sleeping): string[] {
+    const record = this.store.get(id);
+    const changed: string[] = [];
+    if (wanted.sleepAfter !== undefined && wanted.sleepAfter !== record.sleepAfter) changed.push('Sleep when empty');
+    if (wanted.sleepWake !== undefined && wanted.sleepWake !== record.sleepWake) changed.push('Who can wake it up');
+    if (changed.length === 0) return changed;
+    this.store.update(id, { sleepAfter: wanted.sleepAfter, sleepWake: wanted.sleepWake });
+    this.servers.touch();
+    return changed;
+  }
+
   async view(id: string): Promise<ServerSettings> {
     const record = this.store.get(id);
     const properties = { ...(await readProperties(this.store.dir(id))), ...record.pendingProperties };
@@ -55,6 +72,9 @@ export class SettingsEditor {
         java: record.java,
         recommendedJava: recommendedJava(record.mcVersion),
         jvmArgs: await this.jvmArgs(record),
+        sleepAfter: record.sleepAfter as SleepAfter,
+        sleepWake: record.sleepWake,
+        sleepProblem: record.sleepAfter > 0 && properties['enable-status'] === 'false' ? 'The server hides how many players are online (enable-status is off), so it never falls asleep.' : null,
       },
       ports: this.store.ports(id).map(({ port, purpose, label }) => ({ port, purpose, label })),
     };

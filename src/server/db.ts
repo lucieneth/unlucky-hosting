@@ -132,6 +132,15 @@ const MIGRATIONS = [
 
   CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   `,
+  // An older version of the app has to work with this too, so from here on only additions with a default.
+  `
+  ALTER TABLE servers ADD COLUMN asleep INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE servers ADD COLUMN sleep_after INTEGER NOT NULL DEFAULT 10;
+  ALTER TABLE servers ADD COLUMN sleep_wake TEXT NOT NULL DEFAULT 'known';
+  ALTER TABLE servers ADD COLUMN sleep_status TEXT;
+  ALTER TABLE servers ADD COLUMN start_times TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE servers ADD COLUMN wake_error TEXT;
+  `,
 ];
 
 export function openDb(file: string): Db {

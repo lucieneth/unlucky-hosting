@@ -19,6 +19,7 @@ const START_LIMIT_MS = 10 * MINUTE_MS;
 const STOP_LIMIT_MS = 15 * MINUTE_MS;
 const MISSED = 'Skipped: the application was not running.';
 const WAS_OFF = 'Skipped: the server was off.';
+const WAS_ASLEEP = 'Skipped: the server was sleeping.';
 const WHO = 'Schedule';
 
 type Body = z.output<typeof ScheduleBody>;
@@ -122,6 +123,11 @@ export class Scheduler {
     this.create(serverId, { action: 'backup', command: '', repeat: { kind: 'daily', time: '04:00' }, warnMinutes: [], enabled: true });
   }
 
+  /** When something is going to happen with the server. */
+  nextAction(serverId: string): number | null {
+    return this.enabled().find((row) => row.server_id === serverId)?.next_run_at ?? null;
+  }
+
   // Running them
 
   private enabled(): Row[] {
@@ -182,7 +188,7 @@ export class Scheduler {
   private async run(row: Row, now: number): Promise<void> {
     try {
       const result = await this.perform(row);
-      if (result !== WAS_OFF && row.action !== 'backup') this.record(row);
+      if (result !== WAS_OFF && result !== WAS_ASLEEP && row.action !== 'backup') this.record(row);
       this.finish(row, now, result, true);
     } catch (error) {
       this.finish(row, now, errorMessage(error), false);
@@ -190,14 +196,15 @@ export class Scheduler {
   }
 
   private async perform(row: Row): Promise<string> {
-    const { servers, backups } = this.options;
+    const { servers, backups, store } = this.options;
     const id = row.server_id;
     if (row.action === 'backup') return backups.scheduled(id);
     await this.whenIdle(id);
     const isUp = servers.isUp(id);
+    const isAsleep = !isUp && store.get(id).asleep;
     switch (row.action) {
       case 'restart': {
-        if (!isUp) return WAS_OFF;
+        if (!isUp) return isAsleep ? WAS_ASLEEP : WAS_OFF;
         const before = servers.process(id)?.startedAt;
         await this.untilRunning(id, before ?? null, await servers.restart(id));
         return 'Restarted.';
@@ -208,13 +215,13 @@ export class Scheduler {
         return 'Started.';
       }
       case 'stop': {
-        if (!isUp) return 'It was already off.';
+        if (!isUp && !isAsleep) return 'It was already off.';
         await servers.stop(id);
         if ((await servers.waitFor(id, () => !servers.isUp(id), STOP_LIMIT_MS)) === null) throw conflict('The server did not stop in time.');
         return 'Stopped.';
       }
       case 'command':
-        if (!isUp) return WAS_OFF;
+        if (!isUp) return isAsleep ? WAS_ASLEEP : WAS_OFF;
         await servers.command(id, row.command);
         return 'Sent.';
     }

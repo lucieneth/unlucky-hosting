@@ -40,7 +40,7 @@ function ServerCard({ server }: { server: Server }) {
           <Progress value={server.job.progress} label={server.job.title} />
         </div>
       )}
-      {server.state === 'crashed' && server.note && <p className="text-sm text-bad">{server.note}</p>}
+      {(server.state === 'crashed' || server.state === 'sleeping') && server.note && <p className="text-sm text-bad">{server.note}</p>}
       {server.backupError && (
         <p className="flex items-start gap-2 text-sm text-warn">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-label="Warning" />

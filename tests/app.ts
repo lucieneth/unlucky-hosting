@@ -54,7 +54,7 @@ export interface TestApp {
 export const tokenOf = (answer: Answer) => /uh_session=([^;]+)/.exec(String(answer.headers['set-cookie']))![1]!;
 
 /** The whole application in one process, with the fake server in place of Java. */
-export async function startTestApp(options: { appDir?: string; release?: string } = {}): Promise<TestApp> {
+export async function startTestApp(options: { appDir?: string; release?: string; sleep?: boolean } = {}): Promise<TestApp> {
   const temp = tempDir();
   const firstPort = await reservePorts();
   const config = loadConfig({
@@ -77,8 +77,9 @@ export async function startTestApp(options: { appDir?: string; release?: string 
 
   const test = { config, supervisor, memory, logs, firstPort, clockOffset: 0, webRestarts: 0 } as TestApp;
   const start = async () => {
-    const app = await createApp(config, { log, fakeServer: FAKE_SERVER, hostMemory: () => memory, now: () => Date.now() + test.clockOffset, release: options.release ?? null });
+    const app = await createApp(config, { log, fakeServer: FAKE_SERVER, hostMemory: () => memory, now: () => Date.now() + test.clockOffset, release: options.release ?? null, ...(options.sleep ? { pingMs: 100 } : {}) });
     await app.prepare();
+    if (options.sleep) app.services.sleep.start();
     await app.fastify.ready();
     return app;
   };

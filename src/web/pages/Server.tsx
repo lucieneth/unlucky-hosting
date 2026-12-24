@@ -99,7 +99,7 @@ function Messages({ server }: { server: Server }) {
       )}
       {server.note && !server.job && (
         <Notice
-          kind={server.state === 'crashed' ? 'bad' : 'warn'}
+          kind={server.state === 'crashed' || server.state === 'sleeping' ? 'bad' : 'warn'}
           action={
             server.state === 'crashed' && (
               <ButtonLink small to={`/servers/${encodeURIComponent(server.id)}/console?log=latest.log`}>

@@ -13,9 +13,10 @@ import { exists, readTextIfExists, writeFileAtomic } from './fs-utils.ts';
 import type { JavaManager } from './java.ts';
 import type { JobHandle, Jobs } from './jobs.ts';
 import { javaArguments, setUserJvmMemory, USER_JVM_ARGS } from './launch.ts';
+import { protocolOf } from './login-protocol.ts';
 import { pingServer } from './ping.ts';
 import type { Ports } from './ports.ts';
-import { writeProperties } from './properties.ts';
+import { readProperties, writeProperties } from './properties.ts';
 import type { ServerRecord, ServerStore } from './store.ts';
 import type { SupervisorClient } from './supervisor-client.ts';
 
@@ -36,6 +37,8 @@ interface Live {
   sample: string[];
   answered: boolean;
   failures: number;
+  /** Since when nobody is online. Null when somebody is, or when it is not known. */
+  emptySince: number | null;
   /** Everybody seen joining and not leaving since the start. */
   names: Set<string>;
   memoryUsedMb: number | null;
@@ -44,6 +47,12 @@ interface Live {
 
 export interface StartOptions {
   force?: boolean;
+}
+
+/** Holds the ports of sleeping servers, see sleep.ts. */
+interface PortKeeper {
+  leavePort(id: string): Promise<void>;
+  returnToPort(id: string, reason: string): void;
 }
 
 export const formatGb = (mb: number) => `${(Math.round((mb / 1024) * 10) / 10).toFixed(1).replace(/\.0$/, '')} GB`;
@@ -58,10 +67,12 @@ interface Options {
   accounts: Accounts;
   log: (message: string) => void;
   hostMemory?: () => HostMemory;
+  now?: () => number;
+  pingMs?: number;
 }
 
 /** Runs servers through the supervisor and keeps track of what they are doing. */
-export class Servers extends EventEmitter<{ changed: [] }> {
+export class Servers extends EventEmitter<{ changed: []; measured: [id: string] }> {
   readonly hostMemory: () => HostMemory;
   private readonly store: ServerStore;
   private readonly supervisor: SupervisorClient;
@@ -70,7 +81,10 @@ export class Servers extends EventEmitter<{ changed: [] }> {
   private readonly accounts: Accounts;
   private readonly log: (message: string) => void;
   private readonly live = new Map<string, Live>();
+  private readonly now: () => number;
+  private readonly pingMs: number;
   private ports: Ports | null = null;
+  private keeper: PortKeeper | null = null;
 
   constructor(options: Options) {
     super();
@@ -81,6 +95,8 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     this.accounts = options.accounts;
     this.log = options.log;
     this.hostMemory = options.hostMemory ?? readHostMemory;
+    this.now = options.now ?? Date.now;
+    this.pingMs = options.pingMs ?? PING_MS;
     this.supervisor.on('state', (status) => this.follow(status));
     this.supervisor.on('console', (id, lines) => this.readNames(id, lines));
     this.supervisor.on('connected', () => void this.catchUp());
@@ -89,6 +105,10 @@ export class Servers extends EventEmitter<{ changed: [] }> {
 
   usePorts(ports: Ports): void {
     this.ports = ports;
+  }
+
+  useKeeper(keeper: PortKeeper): void {
+    this.keeper = keeper;
   }
 
   close(): void {
@@ -118,6 +138,12 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     return live?.answered ? live.online : null;
   }
 
+  /** How long nobody has been online. Null when somebody is, or when it is not known. */
+  emptyForMs(id: string): number | null {
+    const since = this.live.get(id)?.emptySince ?? null;
+    return since === null ? null : this.now() - since;
+  }
+
   onlineNames(id: string): string[] {
     const live = this.live.get(id);
     if (!live) return [];
@@ -131,6 +157,7 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     const processState = status?.state ?? 'stopped';
     const live = this.live.get(record.id);
     const paused = processState === 'running' && status!.paused;
+    const asleep = record.asleep && !isUp(processState);
     return {
       id: record.id,
       name: record.name,
@@ -138,9 +165,10 @@ export class Servers extends EventEmitter<{ changed: [] }> {
       mcVersion: record.mcVersion,
       loaderVersion: record.loaderVersion,
       role,
-      state: job ? 'working' : paused ? 'paused' : processState,
+      state: job ? 'working' : asleep ? 'sleeping' : paused ? 'paused' : processState,
       processState,
-      note: status?.note ?? null,
+      note: asleep ? record.wakeError : (status?.note ?? null),
+      sleepAfter: record.sleepAfter,
       startedAt: isUp(processState) ? (status?.startedAt ?? null) : null,
       stoppingSince: status?.stoppingSince ?? null,
       players: live?.answered ? { online: live.online, max: live.max } : null,
@@ -180,7 +208,7 @@ export class Servers extends EventEmitter<{ changed: [] }> {
       if (live?.timer) clearTimeout(live.timer);
       this.live.delete(status.id);
     } else if (!live) {
-      const fresh: Live = { online: 0, max: 0, sample: [], answered: false, failures: 0, names: new Set(), memoryUsedMb: null, timer: null };
+      const fresh: Live = { online: 0, max: 0, sample: [], answered: false, failures: 0, emptySince: null, names: new Set(), memoryUsedMb: null, timer: null };
       this.live.set(status.id, fresh);
       this.schedule(status.id, fresh, 0);
     } else if (status.state === 'running' && !live.answered) {
@@ -203,15 +231,18 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     if (status.state === 'running' && port !== null) {
       try {
         const { online, max, names } = await pingServer('127.0.0.1', port);
-        Object.assign(live, { online, max, sample: names.filter((name) => JOIN_LEAVE.test(`${name} joined the game`)), answered: true, failures: 0 });
+        const emptySince = online > 0 ? null : (live.emptySince ?? this.now());
+        Object.assign(live, { online, max, emptySince, sample: names.filter((name) => JOIN_LEAVE.test(`${name} joined the game`)), answered: true, failures: 0 });
       } catch {
         live.failures += 1;
+        live.emptySince = null;
         if (live.failures > PING_FAILURES_SHOWN) live.answered = false;
       }
     }
     if (this.live.get(id) !== live) return;
-    this.schedule(id, live, this.process(id)?.paused ? PING_PAUSED_MS : PING_MS);
+    this.schedule(id, live, this.process(id)?.paused ? Math.max(PING_PAUSED_MS, this.pingMs) : this.pingMs);
     if (JSON.stringify([live.online, live.max, live.answered, live.sample, live.memoryUsedMb]) !== before) this.emit('changed');
+    this.emit('measured', id);
   }
 
   private readNames(id: string, lines: ConsoleLine[]): void {
@@ -274,23 +305,37 @@ export class Servers extends EventEmitter<{ changed: [] }> {
       throw conflict(`Port ${port} is in use by ${owner}.`, 'port-in-use');
     }
 
-    const needed = requiredMemoryMb(record.memoryMb);
-    const available = this.hostMemory().availableMb + freedMb;
+    const { neededMb: needed, availableMb: available } = this.memory(record, freedMb);
     if (needed > available && !force) {
-      const others = this.running().filter(({ serverId }) => serverId !== record.id);
-      const size = ({ serverId }: { serverId: string }) => this.live.get(serverId)?.memoryUsedMb ?? this.store.get(serverId).memoryMb;
-      const empty = others.filter(({ serverId }) => this.onlineCount(serverId) === 0);
-      const [biggest] = (empty.length > 0 ? empty : others).sort((a, b) => size(b) - size(a));
-      const advice = biggest ? `Stop ${this.store.get(biggest.serverId).name} first.` : 'Free some memory on this machine or give the server less.';
+      const others = this.running().filter(({ serverId }) => serverId !== record.id).map(({ serverId }) => this.store.get(serverId));
+      const empty = others.filter((other) => this.onlineCount(other.id) === 0);
+      const [biggest] = (empty.length > 0 ? empty : others).sort((a, b) => this.memoryInUseMb(b) - this.memoryInUseMb(a));
+      const advice = !biggest
+        ? 'Free some memory on this machine or give the server less.'
+        : biggest.sleepAfter > 0 && empty.length > 0
+          ? `Put ${biggest.name} to sleep or stop it first.`
+          : `Stop ${biggest.name} first.`;
       throw conflict(`${record.name} needs ${formatGb(needed)} of memory but only ${formatGb(available)} is free. ${advice}`, 'memory');
     }
+  }
+
+  memory(record: ServerRecord, freedMb = 0): { neededMb: number; availableMb: number } {
+    return { neededMb: requiredMemoryMb(record.memoryMb), availableMb: this.hostMemory().availableMb + freedMb };
+  }
+
+  memoryInUseMb(record: ServerRecord): number {
+    return this.live.get(record.id)?.memoryUsedMb ?? record.memoryMb;
   }
 
   /** Settings that live in files are written right before a start, because the server may have overwritten them. */
   private async prepare(record: ServerRecord): Promise<LaunchSpec> {
     const dir = this.store.dir(record.id);
     const port = this.store.gamePort(record.id);
-    await writeProperties(dir, { ...record.pendingProperties, ...(port === null ? {} : { 'server-port': String(port) }) });
+    await writeProperties(dir, {
+      ...record.pendingProperties,
+      ...(port === null ? {} : { 'server-port': String(port) }),
+      ...((record.sleepAfter > 0 || record.asleep) && (await this.knowsTransfers(record)) ? { 'accepts-transfers': 'true' } : {}),
+    });
     if (record.launch.kind === 'args') {
       const file = path.join(dir, USER_JVM_ARGS);
       const content = (await readTextIfExists(file)) ?? '';
@@ -299,6 +344,12 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     }
     const { command, prefix } = this.java.command(record.java);
     return { command, args: [...prefix, ...javaArguments(record.launch, record.memoryMb, record.jvmArgs)], cwd: dir, memoryMb: record.memoryMb };
+  }
+
+  /** Players who waited for a sleeping server come back through a transfer, which exists since Minecraft 1.20.5. */
+  private async knowsTransfers(record: ServerRecord): Promise<boolean> {
+    if (record.mcVersion !== null && protocolOf(record.mcVersion) !== null) return true;
+    return 'accepts-transfers' in (await readProperties(this.store.dir(record.id)));
   }
 
   private started(id: string): void {
@@ -311,7 +362,14 @@ export class Servers extends EventEmitter<{ changed: [] }> {
     const record = this.store.get(id);
     await this.checkStart(record, options.force ?? false, 0);
     await this.java.ensure(record.java, (message, fraction) => job?.update(message, fraction));
-    await this.supervisor.call('start', { id, spec: await this.prepare(record) });
+    const spec = await this.prepare(record);
+    await this.keeper?.leavePort(id);
+    try {
+      await this.supervisor.call('start', { id, spec });
+    } catch (error) {
+      this.keeper?.returnToPort(id, errorMessage(error));
+      throw error;
+    }
     this.started(id);
   }
 
@@ -355,7 +413,9 @@ export class Servers extends EventEmitter<{ changed: [] }> {
   async stop(id: string): Promise<void> {
     const record = this.store.get(id);
     this.jobs.assertIdle(id, record.name);
-    await this.supervisor.call('stop', { id });
+    if (record.asleep) this.store.update(id, { asleep: false, wakeError: null });
+    if (record.asleep && !this.isUp(id)) this.emit('changed');
+    else await this.supervisor.call('stop', { id });
   }
 
   /** For jobs. A server that hangs can still be ended with Force stop while the job waits. */

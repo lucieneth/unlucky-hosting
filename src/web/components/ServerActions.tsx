@@ -1,4 +1,4 @@
-import { Play, RotateCw, Square, Zap } from 'lucide-react';
+import { Moon, Play, RotateCw, Square, Sunrise, Zap } from 'lucide-react';
 import { useState } from 'react';
 import type { Server } from '../../shared/api.ts';
 import { api, ApiFailure, serverPath } from '../lib/api.ts';
@@ -47,22 +47,23 @@ export function ServerActions({ server, onCard }: { server: Server; onCard?: boo
       setSending(null);
     }
   };
-  const stop = async () => {
-    setSending('stop');
-    await api.post(path('/stop')).finally(() => setSending(null));
+  const send = async (action: 'stop' | 'sleep') => {
+    setSending(action);
+    await api.post(path(`/${action}`)).finally(() => setSending(null));
   };
 
   const { processState } = server;
   const working = server.state === 'working';
   const isUp = processState === 'running' || processState === 'starting';
   const isOff = processState === 'stopped' || processState === 'crashed';
+  const isAsleep = server.state === 'sleeping';
   const small = onCard ? { className: 'flex-1' } : {};
 
   return (
     <>
       {isOff && (
-        <Button {...small} look={onCard ? 'normal' : 'main'} icon={Play} busy={sending === 'start'} disabled={working} onClick={() => begin('start').catch(toast.bad)}>
-          Start
+        <Button {...small} look={onCard ? 'normal' : 'main'} icon={isAsleep ? Sunrise : Play} busy={sending === 'start'} disabled={working} onClick={() => begin('start').catch(toast.bad)}>
+          {isAsleep ? 'Wake up' : 'Start'}
         </Button>
       )}
       {!onCard && isUp && (
@@ -70,8 +71,13 @@ export function ServerActions({ server, onCard }: { server: Server; onCard?: boo
           Restart
         </Button>
       )}
-      {!isOff && (
-        <Button {...small} icon={Square} busy={sending === 'stop' || processState === 'stopping'} disabled={working} onClick={() => void attempt(stop())}>
+      {!onCard && processState === 'running' && server.sleepAfter > 0 && server.players?.online === 0 && (
+        <Button icon={Moon} busy={sending === 'sleep'} disabled={working} onClick={() => void attempt(send('sleep'))}>
+          Put to sleep
+        </Button>
+      )}
+      {(!isOff || (isAsleep && !onCard)) && (
+        <Button {...small} icon={Square} busy={sending === 'stop' || processState === 'stopping'} disabled={working} onClick={() => void attempt(send('stop'))}>
           {processState === 'stopping' ? 'Stopping…' : 'Stop'}
         </Button>
       )}

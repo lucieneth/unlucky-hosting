@@ -138,11 +138,14 @@ export class Ports {
   private readonly store: ServerStore;
   private readonly range: PortRange;
   private readonly running: () => RunningServer[];
+  private readonly sleepingAt: (port: number) => string | null;
 
-  constructor(store: ServerStore, range: PortRange, running: () => RunningServer[]) {
+  /** The ports of sleeping servers are held by the application itself. */
+  constructor(store: ServerStore, range: PortRange, running: () => RunningServer[], sleepingAt: (port: number) => string | null) {
     this.store = store;
     this.range = range;
     this.running = running;
+    this.sleepingAt = sleepingAt;
   }
 
   inRange(port: number): boolean {
@@ -156,7 +159,7 @@ export class Ports {
     ]);
     return listeners.map((listener) => ({
       ...listener,
-      serverId: owners.find(({ sockets }) => sockets.has(listener.owner))?.serverId ?? null,
+      serverId: owners.find(({ sockets }) => sockets.has(listener.owner))?.serverId ?? (listener.protocol === 'tcp' ? this.sleepingAt(listener.port) : null),
     }));
   }
 

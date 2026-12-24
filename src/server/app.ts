@@ -33,6 +33,7 @@ import { Scheduler } from './scheduler.ts';
 import { SettingsEditor } from './server-settings.ts';
 import { Servers } from './servers.ts';
 import type { Services } from './services.ts';
+import { Sleep } from './sleep.ts';
 import { ServerStore } from './store.ts';
 import { SupervisorClient } from './supervisor-client.ts';
 import { Updater } from './updates.ts';
@@ -58,6 +59,8 @@ export interface AppOptions {
   hostMemory?: () => HostMemory;
   /** The clock of the schedules. */
   now?: () => number;
+  /** How often running servers are asked who is online. */
+  pingMs?: number;
   /** The version this process runs from. */
   release?: string | null;
   /** Only proves that this version starts, next to the one that is running. Touches no server. */
@@ -90,15 +93,17 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const store = new ServerStore(db, config.serversDir);
   const java = new JavaManager(config.dataDir, options.fakeServer ?? null);
   const supervisor = new SupervisorClient(config.socketPath);
-  const servers = new Servers({ store, supervisor, jobs, java, accounts, log, ...(options.hostMemory ? { hostMemory: options.hostMemory } : {}) });
-  const ports = new Ports(store, config.mcPorts, () => servers.running());
+  const servers = new Servers({ store, supervisor, jobs, java, accounts, log, ...pick(options, 'hostMemory', 'now', 'pingMs') });
+  const ports = new Ports(store, config.mcPorts, () => servers.running(), (port) => sleep.serverAt(port));
   servers.usePorts(ports);
   const kv = new KeyValue(db);
   const audit = new Audit(db);
   const restic = new Restic(config.dataDir, config.backupsDir);
   const backups = new Backups({ db, kv, jobs, store, servers, restic, backupsDir: config.backupsDir, log });
   const restores = new Restores({ store, servers, jobs, backups, restic, supervisor, log });
-  const scheduler = new Scheduler({ db, store, servers, backups, jobs, audit, timeZone: config.timeZone, log, ...(options.now ? { now: options.now } : {}) });
+  const scheduler = new Scheduler({ db, store, servers, backups, jobs, audit, timeZone: config.timeZone, log, ...pick(options, 'now') });
+  const sleep = new Sleep({ store, servers, supervisor, jobs, scheduler, audit, log, ...pick(options, 'now') });
+  servers.useKeeper(sleep);
   const release = options.release === undefined ? runningRelease(config.dataDir, path.dirname(fileURLToPath(import.meta.url))) : options.release;
   return {
     config,
@@ -119,9 +124,15 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     backups,
     restores,
     scheduler,
+    sleep,
     supervisor,
     updater: new Updater({ config, running: release, db, dbFile: DB_FILE, kv, jobs, supervisor, log }),
   };
+}
+
+/** Only the options that were given, because an explicit undefined is not the same as leaving one out. */
+function pick<K extends keyof AppOptions>(options: AppOptions, ...keys: K[]): { [Key in K]?: NonNullable<AppOptions[Key]> } {
+  return Object.fromEntries(keys.filter((key) => options[key] !== undefined).map((key) => [key, options[key]])) as never;
 }
 
 export async function createApp(config: AppConfig, options: AppOptions = {}): Promise<App> {
@@ -173,12 +184,15 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
     async start() {
       await prepare();
       await fastify.listen({ host: config.host, port: config.port });
-      if (!options.trial) services.scheduler.start();
+      if (options.trial) return;
+      services.sleep.start();
+      services.scheduler.start();
     },
     close() {
       closing ??= (async () => {
         live.close();
         services.scheduler.close();
+        await services.sleep.close();
         services.restic.close();
         services.servers.close();
         await fastify.close();

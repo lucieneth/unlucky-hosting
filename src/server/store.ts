@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { JavaVersion, ServerPort, Software } from '../shared/api.ts';
+import type { JavaVersion, ServerPort, Software, WhoCanWake } from '../shared/api.ts';
 import type { Db } from './db.ts';
 import { conflict, notFound } from './errors.ts';
 import type { Launch } from './launch.ts';
@@ -26,7 +26,35 @@ export interface ServerRecord {
   backupUnchanged: boolean;
   backupFingerprint: string | null;
   createdAt: number;
+  /** Turned off because nobody was there. The app watches the port and starts it again when somebody joins. */
+  asleep: boolean;
+  /** Minutes without players, 0 means never. */
+  sleepAfter: number;
+  sleepWake: WhoCanWake;
+  /** What the server itself told the server list last, to show the same while it sleeps. */
+  sleepStatus: Record<string, unknown> | null;
+  /** How long the last starts took, in milliseconds. */
+  startTimes: number[];
+  wakeError: string | null;
 }
+
+/** What a server that the app has just met starts with. */
+export const NEW_SERVER = {
+  pendingProperties: {},
+  needsRestart: false,
+  lastStartedAt: null,
+  backupError: null,
+  lastBackupAt: null,
+  backupCheckedAt: null,
+  backupUnchanged: false,
+  backupFingerprint: null,
+  asleep: false,
+  sleepAfter: 10,
+  sleepWake: 'known',
+  sleepStatus: null,
+  startTimes: [],
+  wakeError: null,
+} satisfies Partial<ServerRecord>;
 
 export interface RegisteredPort extends ServerPort {
   serverId: string;
@@ -52,6 +80,12 @@ const COLUMNS: Record<keyof ServerRecord, string> = {
   backupUnchanged: 'backup_unchanged',
   backupFingerprint: 'backup_fingerprint',
   createdAt: 'created_at',
+  asleep: 'asleep',
+  sleepAfter: 'sleep_after',
+  sleepWake: 'sleep_wake',
+  sleepStatus: 'sleep_status',
+  startTimes: 'start_times',
+  wakeError: 'wake_error',
 };
 const KEYS = Object.keys(COLUMNS) as (keyof ServerRecord)[];
 
@@ -66,6 +100,9 @@ function fromRow(row: Record<string, unknown>): ServerRecord {
   record.pendingProperties = JSON.parse(row.pending_properties as string) as Record<string, string>;
   record.needsRestart = row.needs_restart === 1;
   record.backupUnchanged = row.backup_unchanged === 1;
+  record.asleep = row.asleep === 1;
+  record.sleepStatus = row.sleep_status === null ? null : (JSON.parse(row.sleep_status as string) as Record<string, unknown>);
+  record.startTimes = JSON.parse(row.start_times as string) as number[];
   return record;
 }
 

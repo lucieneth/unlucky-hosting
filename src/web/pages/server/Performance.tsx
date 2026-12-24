@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import type { ServerSettings } from '../../../shared/api.ts';
-import { toast } from '../../components/toasts.tsx';
+import type { ServerSettings, SleepAfter, WhoCanWake } from '../../../shared/api.ts';
+import { attempt, toast } from '../../components/toasts.tsx';
 import { Button, Field, Notice, Section, Select, TextArea } from '../../components/ui.tsx';
 import { api, serverPath } from '../../lib/api.ts';
 import { formatMemory } from '../../lib/format.ts';
@@ -35,7 +35,60 @@ export function MemoryField({ value, max, onChange, hint }: { value: number; max
   );
 }
 
-export function PerformanceSettings({ server, settings, loaded }: SettingsProps) {
+const MINUTES = [0, 5, 10, 30, 60] as const satisfies readonly SleepAfter[];
+const WHO: Record<WhoCanWake, string> = {
+  known: 'Players it knows',
+  anyone: 'Anyone',
+  nobody: 'Nobody, only this page',
+};
+const WHO_HINT: Record<WhoCanWake, string> = {
+  known: 'Players on the whitelist, or without a whitelist everybody who has played here before.',
+  anyone: 'Everybody who is not banned. Strangers who scan the internet for servers can wake it up too.',
+  nobody: 'Players see that the server is sleeping, but joining does nothing.',
+};
+
+/** Saved right away, because it needs no restart. */
+function SleepSettings({ server, settings, loaded }: SettingsProps) {
+  const { sleepAfter, sleepWake, sleepProblem } = settings.performance;
+  const save = (change: { sleepAfter?: SleepAfter; sleepWake?: WhoCanWake }) =>
+    void attempt(api.patch<ServerSettings>(serverPath(server.id, '/sleep'), change).then((next) => loaded.set(next)));
+  return (
+    <Section title="Sleep when empty" hint="An empty server turns off and frees its memory. It still shows up in Minecraft and joining it turns it on again.">
+      <div className="flex flex-col gap-5">
+        <Field
+          label="Fall asleep"
+          hint={sleepAfter > 0 ? 'Since Minecraft 1.20.5 players only click Join once and wait. For that, accepts-transfers is turned on in server.properties at the next start.' : undefined}
+        >
+          {(props) => (
+            <Select {...props} value={sleepAfter} onChange={(event) => save({ sleepAfter: Number(event.target.value) as SleepAfter })}>
+              {MINUTES.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes === 0 ? 'Off' : `After ${minutes} minutes without players`}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {sleepAfter > 0 && (
+          <Field label="Who can wake it up" hint={WHO_HINT[sleepWake]}>
+            {(props) => (
+              <Select {...props} value={sleepWake} onChange={(event) => save({ sleepWake: event.target.value as WhoCanWake })}>
+                {Object.entries(WHO).map(([who, label]) => (
+                  <option key={who} value={who}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
+        {sleepProblem && <Notice kind="warn">{sleepProblem}</Notice>}
+      </div>
+    </Section>
+  );
+}
+
+function JavaSettings({ server, settings, loaded }: SettingsProps) {
   const { performance } = settings;
   const [memoryMb, setMemoryMb] = useState(performance.memoryMb);
   const [java, setJava] = useState(performance.java);
@@ -80,5 +133,14 @@ export function PerformanceSettings({ server, settings, loaded }: SettingsProps)
         </div>
       </Section>
     </form>
+  );
+}
+
+export function PerformanceSettings(props: SettingsProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      <JavaSettings {...props} />
+      <SleepSettings {...props} />
+    </div>
   );
 }
