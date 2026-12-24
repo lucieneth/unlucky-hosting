@@ -102,7 +102,7 @@ describe('sleeping', () => {
   it('stops waking up when somebody tries too often', async () => {
     await sleep();
     const limited = await join({ port, protocol: OLD, name: 'Alice' });
-    expect(message(limited)).toContain('Too many attempts');
+    expect(message(limited)).toMatch(/^Too many attempts to wake it up\. Try again in \d+ (minutes|seconds)\.$/);
     expect((await server()).state).toBe('sleeping');
   });
 

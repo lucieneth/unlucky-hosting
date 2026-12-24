@@ -38,7 +38,9 @@ export async function join(options: JoinOptions): Promise<JoinResult> {
     socket.on('close', () => finish({ end: 'closed', loggedIn }));
     socket.on('connect', () => {
       const greeting = packet(0, varInt(protocol), text(host), uint16(port), varInt(intent === 'login' ? 2 : 3));
-      socket.write(Buffer.concat([greeting, packet(0, text(name), Buffer.alloc(16, 7))]));
+      // Until 1.20.1 a byte says whether the player's id follows.
+      const playerId = [...(protocol < 764 ? [Buffer.from([1])] : []), Buffer.alloc(16, 7)];
+      socket.write(Buffer.concat([greeting, packet(0, text(name), ...playerId)]));
     });
     socket.on('data', (chunk) => {
       for (const { id, body } of splitter.add(chunk)) {

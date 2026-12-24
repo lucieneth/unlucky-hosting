@@ -355,9 +355,8 @@ export class Sleep {
     if (job && job.kind !== 'start') return { wait: false, message: `${record.name} is busy right now. Try again in a few minutes.` };
     if (!job && !this.waking.has(id)) {
       const now = this.now();
-      if (this.isOverLimit(`ip ${knock.ip}`, IP_LIMIT, now) || this.isOverLimit(`server ${id}`, SERVER_LIMIT, now)) {
-        return { wait: false, message: 'Too many attempts to wake it up. Try again in half an hour.' };
-      }
+      const waitMs = this.countAttempt(`ip ${knock.ip}`, IP_LIMIT, now) || this.countAttempt(`server ${id}`, SERVER_LIMIT, now);
+      if (waitMs > 0) return { wait: false, message: `Too many attempts to wake it up. Try again in ${inWords(waitMs)}.` };
       try {
         await this.wake(id);
         audit.record(`${knock.name} (player)`, { id, name: record.name }, 'server.wake', 'Woke it up by joining');
@@ -395,13 +394,14 @@ export class Sleep {
     return known.some(has) ? null : `${record.name} is sleeping. Only players it already knows can wake it up.`;
   }
 
-  private isOverLimit(key: string, limit: { count: number; withinMs: number }, now: number): boolean {
+  /** Returns how long to wait when there were too many attempts, otherwise 0. */
+  private countAttempt(key: string, limit: { count: number; withinMs: number }, now: number): number {
     const recent = (this.attempts.get(key) ?? []).filter((at) => now - at < limit.withinMs);
-    const isOver = recent.length >= limit.count;
-    if (!isOver) recent.push(now);
+    const waitMs = recent.length >= limit.count ? recent[0]! + limit.withinMs - now : 0;
+    if (waitMs === 0) recent.push(now);
     this.attempts.set(key, recent);
     if (this.attempts.size > 1000) this.attempts.delete(this.attempts.keys().next().value!);
-    return isOver;
+    return waitMs;
   }
 
   // The server list
