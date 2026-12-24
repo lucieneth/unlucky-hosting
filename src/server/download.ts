@@ -41,10 +41,23 @@ export async function fetchJson<T extends z.ZodType>(url: string, schema: T, opt
   return parsed.data;
 }
 
-/** From the source that offers the file. Without a match nothing is kept. */
-export type Checksum = { sha256: string } | { sha512: string };
+/** For short lists and checksums that are not offered as JSON. */
+export async function fetchText(url: string, timeoutMs = IDLE_TIMEOUT_MS): Promise<string> {
+  const response = await request(url, AbortSignal.timeout(timeoutMs));
+  return response.text().catch((error: unknown) => {
+    throw failed(url, errorMessage(error));
+  });
+}
 
-export type DownloadOptions = Checksum & {
+const ALGORITHMS = ['sha512', 'sha256', 'sha1', 'md5'] as const;
+
+/** From the source that offers the file, in the strongest form it has. Without a match nothing is kept. */
+export type Checksum = { [Name in (typeof ALGORITHMS)[number]]: Record<Name, string> }[(typeof ALGORITHMS)[number]];
+
+/** Only for a source that offers no checksum. The caller has to check the content itself. */
+export type Unchecked = { unchecked: true };
+
+export type DownloadOptions = (Checksum | Unchecked) & {
   url: string;
   maxBytes: number;
   onProgress?: (fraction: number | null) => void;
@@ -55,13 +68,15 @@ export async function downloadFile(target: string, options: DownloadOptions): Pr
   if (!options.url.startsWith('https://')) throw failed(options.url, 'the address is not secure');
   await mkdir(path.dirname(target), { recursive: true });
   const temporary = `${target}.part`;
-  const [algorithm, expected] = 'sha512' in options ? ['sha512', options.sha512] : ['sha256', options.sha256];
+  const expected = options as Partial<Record<(typeof ALGORITHMS)[number], string>>;
+  const algorithm = ALGORITHMS.find((name) => expected[name] !== undefined);
+  if (!algorithm && !('unchecked' in options)) throw failed(options.url, 'there is no checksum for the file');
   const abort = new AbortController();
   let idle = setTimeout(() => abort.abort(), IDLE_TIMEOUT_MS);
   try {
     const response = await request(options.url, abort.signal);
     const total = Number(response.headers.get('content-length')) || null;
-    const hash = createHash(algorithm);
+    const hash = createHash(algorithm ?? 'sha256');
     let received = 0;
     const measure = new Transform({
       transform(chunk: Buffer, _encoding, done) {
@@ -75,7 +90,7 @@ export async function downloadFile(target: string, options: DownloadOptions): Pr
       },
     });
     await pipeline(Readable.fromWeb(response.body as never), measure, createWriteStream(temporary));
-    if (hash.digest('hex') !== expected.toLowerCase()) throw failed(options.url, 'the file does not match its checksum');
+    if (algorithm && hash.digest('hex') !== expected[algorithm]!.toLowerCase()) throw failed(options.url, 'the file does not match its checksum');
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });

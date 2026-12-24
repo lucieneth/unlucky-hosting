@@ -7,15 +7,19 @@ import {
   Detection,
   Empty,
   EulaBody,
+  GameVersion,
   GeneralBody,
   ImportBody,
   ImportFolder,
   ImportResult,
+  InstallableSoftware,
   LogContent,
   LogFile,
   MainPortBody,
   MaybeJobStarted,
   MovePortBody,
+  NewServerBody,
+  NewServerDefaults,
   PerformanceBody,
   PlayerActionBody,
   Players,
@@ -49,7 +53,7 @@ const PLAYER_ACTIONS = {
 } as const;
 
 export function serverRoutes(api: Api, services: Services): void {
-  const { servers, store, players, settings, importer, ports } = services;
+  const { servers, store, players, settings, importer, ports, sources, newServers } = services;
   const dir = (ctx: Context<unknown>) => store.dir(ctx.serverId);
 
   /** Only an admin may start a server that does not fit into the memory. */
@@ -258,5 +262,22 @@ export function serverRoutes(api: Api, services: Services): void {
     const server = await importer.import(ctx.body);
     record(services, ctx.user, server.id, 'server.import', `Imported the folder ${server.id}${ctx.body.acceptEula ? ' and accepted the Minecraft EULA' : ''}`);
     return { serverId: server.id, jobId: null };
+  });
+
+  // New server
+
+  api.route({ method: 'GET', path: '/new-server', access: 'admin', summary: 'What to fill in for a new server', response: NewServerDefaults }, () => newServers.defaults());
+  api.route(
+    { method: 'GET', path: '/software/:software/versions', access: 'user', summary: 'Minecraft versions that can be installed, newest first', response: z.array(GameVersion) },
+    (ctx) => {
+      const software = InstallableSoftware.safeParse(ctx.params['software']);
+      if (!software.success) throw notFound('That software does not exist.');
+      return sources.versions(software.data);
+    },
+  );
+  api.route({ method: 'POST', path: '/servers', access: 'admin', summary: 'Install a new server', body: NewServerBody, response: ImportResult }, async (ctx) => {
+    const result = await newServers.create(ctx.body);
+    record(services, ctx.user, null, 'server.install', `Started installing ${ctx.body.name} and accepted the Minecraft EULA`);
+    return result;
   });
 }

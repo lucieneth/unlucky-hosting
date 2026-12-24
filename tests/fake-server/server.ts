@@ -40,6 +40,16 @@ function property(name: string, fallback: string): string {
   return line?.slice(name.length + 1) || fallback;
 }
 
+// The installer of NeoForge leaves libraries and a file with arguments, but no server jar.
+if (process.argv.includes('--installServer')) {
+  const version = /neoforge-(.+)-installer\.jar/.exec(process.argv.join(' '))![1]!;
+  const dir = `libraries/net/neoforged/neoforge/${version}`;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/unix_args.txt`, `--launchTarget forgeserver --fml.mcVersion 1.${version.split('.').slice(0, 2).join('.')}`);
+  if (!existsSync('user_jvm_args.txt')) writeFileSync('user_jvm_args.txt', '# Add custom JVM arguments here\n');
+  process.exit(0);
+}
+
 mkdirSync('logs', { recursive: true });
 writeFileSync('logs/latest.log', '');
 
@@ -190,8 +200,10 @@ function handle(line: string): void {
 }
 
 log(`Starting minecraft server version ${behaviour.version}`);
-if (behaviour.crashOnStart) {
+// Minecraft 26.66 is a version that never starts.
+if (behaviour.crashOnStart || process.argv.some((argument) => argument.includes('26.66'))) {
   log('Failed to start the minecraft server', 'ERROR');
+  process.stdout.write('java.lang.IllegalStateException: The world is too new\n');
   process.exit(1);
 }
 listener.on('error', () => {

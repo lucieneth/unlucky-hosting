@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { CatalogSource, Software } from '../shared/api.ts';
-import { fetchJson, type Checksum } from './download.ts';
+import { fetchJson, fetchText, type Checksum } from './download.ts';
 import { ApiError } from './errors.ts';
 
 const TIMEOUT_MS = 10_000;
@@ -87,10 +87,22 @@ export class CatalogClient {
 
   /** Null when the source does not know it. */
   get<T extends z.ZodType>(path: string, schema: T): Promise<z.output<T> | null> {
+    return this.remember(path, () => this.ask((url) => fetchJson(url, schema, { timeoutMs: TIMEOUT_MS }), path));
+  }
+
+  text(path: string): Promise<string | null> {
+    return this.remember(path, () => this.ask((url) => fetchText(url, TIMEOUT_MS), path));
+  }
+
+  post<T extends z.ZodType>(path: string, body: unknown, schema: T): Promise<z.output<T> | null> {
+    return this.ask((url) => fetchJson(url, schema, { timeoutMs: TIMEOUT_MS, body }), path);
+  }
+
+  private remember<T>(path: string, ask: () => Promise<T | null>): Promise<T | null> {
     const now = Date.now();
     const known = this.answers.get(path);
-    if (known && known.until > now) return known.answer as Promise<z.output<T> | null>;
-    const answer = this.ask(path, schema);
+    if (known && known.until > now) return known.answer as Promise<T | null>;
+    const answer = ask();
     this.answers.delete(path);
     this.answers.set(path, { until: now + KEEP_MS, answer });
     if (this.answers.size > KEEP_AT_MOST) this.answers.delete(this.answers.keys().next().value!);
@@ -100,14 +112,10 @@ export class CatalogClient {
     return answer;
   }
 
-  async post<T extends z.ZodType>(path: string, body: unknown, schema: T): Promise<z.output<T> | null> {
-    return this.ask(path, schema, body);
-  }
-
-  private async ask<T extends z.ZodType>(path: string, schema: T, body?: unknown): Promise<z.output<T> | null> {
+  private async ask<T>(fetchFrom: (url: string) => Promise<T>, path: string): Promise<T | null> {
     if (Date.now() < this.pausedUntil) throw this.down();
     try {
-      return await fetchJson(this.base + path, schema, { timeoutMs: TIMEOUT_MS, ...(body === undefined ? {} : { body }) });
+      return await fetchFrom(this.base + path);
     } catch (error) {
       const status = error instanceof ApiError ? error.details?.['status'] : undefined;
       if (status === 404) return null;

@@ -13,6 +13,8 @@ const portNumber = z.number().int().min(1).max(65535);
 export const Role = z.enum(['operator', 'manager', 'admin']);
 export const GrantRole = z.enum(['operator', 'manager']);
 export const Software = z.enum(SOFTWARE);
+/** What the application can download by itself. */
+export const InstallableSoftware = Software.exclude(['unknown']);
 export const JavaVersion = z.union([z.literal(8), z.literal(17), z.literal(21), z.literal(25)]);
 
 export const ApiErrorBody = z.object({
@@ -162,9 +164,11 @@ export const Detection = z.object({
   eulaAccepted: z.boolean(),
   warnings: z.array(z.string()),
 });
+const newName = z.string().trim().min(1, 'Give the server a name.').max(40, 'The name can have at most 40 characters.');
+
 export const ImportBody = z.object({
   folder: z.string(),
-  name: z.string().trim().min(1, 'Give the server a name.').max(40, 'The name can have at most 40 characters.'),
+  name: newName,
   mcVersion: z.string().trim().max(40).nullable(),
   java: JavaVersion,
   memoryMb: z.number().int().min(MIN_MEMORY_MB),
@@ -175,6 +179,19 @@ export const ImportBody = z.object({
   acceptEula: z.boolean().default(false),
 });
 export const ImportResult = z.object({ serverId: z.string(), jobId: z.string().nullable() });
+
+// New server
+
+export const GameVersion = z.object({ mcVersion: z.string(), stable: z.boolean().describe('False when the software only has test builds for this version') });
+export const NewServerDefaults = z.object({ memoryMb: z.number().int(), port: z.number().int().nullable().describe('Null when no port is free') });
+export const NewServerBody = z.object({
+  software: InstallableSoftware,
+  mcVersion: z.string().trim().min(1).max(40),
+  name: newName,
+  memoryMb: z.number().int().min(MIN_MEMORY_MB),
+  port: portNumber,
+  acceptEula: z.boolean().default(false),
+});
 
 // Players
 
@@ -454,6 +471,7 @@ export const ServerMessage = z.discriminatedUnion('type', [
 export type Role = z.infer<typeof Role>;
 export type GrantRole = z.infer<typeof GrantRole>;
 export type Software = z.infer<typeof Software>;
+export type InstallableSoftware = z.infer<typeof InstallableSoftware>;
 export type JavaVersion = z.infer<typeof JavaVersion>;
 export type Me = z.infer<typeof Me>;
 export type Device = z.infer<typeof Device>;
@@ -471,6 +489,9 @@ export type LogContent = z.infer<typeof LogContent>;
 export type ImportFolder = z.infer<typeof ImportFolder>;
 export type Detection = z.infer<typeof Detection>;
 export type ImportBody = z.input<typeof ImportBody>;
+export type GameVersion = z.infer<typeof GameVersion>;
+export type NewServerDefaults = z.infer<typeof NewServerDefaults>;
+export type NewServerBody = z.input<typeof NewServerBody>;
 export type PlayerEntry = z.infer<typeof PlayerEntry>;
 export type Players = z.infer<typeof Players>;
 export type PlayerAction = z.infer<typeof PlayerAction>;

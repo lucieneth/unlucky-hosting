@@ -6,6 +6,7 @@ import { JAVA_VERSIONS, type JavaVersion } from '../shared/api.ts';
 import { extractTarGz, extractZip } from './archives.ts';
 import { downloadFile, fetchJson } from './download.ts';
 import { ApiError } from './errors.ts';
+import { compareVersions, isComparable } from './versions.ts';
 
 const MB = 1024 * 1024;
 
@@ -20,28 +21,13 @@ const Assets = z
   )
   .min(1);
 
-/** Splits 1.21.4, 26.1 or 25w14a into numbers. Snapshots are not comparable and return null. */
-function versionNumbers(version: string): number[] | null {
-  const match = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(version);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)] : null;
-}
-
-function atLeast(version: number[], minimum: number[]): boolean {
-  for (let index = 0; index < minimum.length; index++) {
-    const difference = (version[index] ?? 0) - minimum[index]!;
-    if (difference !== 0) return difference > 0;
-  }
-  return true;
-}
-
 /** The Java a Minecraft version needs. A number written in the server jar itself always wins. */
 export function recommendedJava(mcVersion: string | null, required: number | null = null): JavaVersion | null {
   if (required !== null) return JAVA_VERSIONS.find((version) => version >= required) ?? null;
-  const version = mcVersion === null ? null : versionNumbers(mcVersion);
-  if (!version) return null;
-  if (atLeast(version, [26, 1])) return 25;
-  if (atLeast(version, [1, 20, 5])) return 21;
-  if (atLeast(version, [1, 17])) return 17;
+  if (mcVersion === null || !isComparable(mcVersion)) return null;
+  if (compareVersions(mcVersion, '26.1') >= 0) return 25;
+  if (compareVersions(mcVersion, '1.20.5') >= 0) return 21;
+  if (compareVersions(mcVersion, '1.17') >= 0) return 17;
   return 8;
 }
 

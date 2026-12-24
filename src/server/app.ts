@@ -18,10 +18,12 @@ import { notFound } from './errors.ts';
 import { Hangar } from './hangar.ts';
 import { Api, toApiError } from './http.ts';
 import { Importer } from './importer.ts';
+import { Installer } from './installer.ts';
 import { JavaManager } from './java.ts';
 import { Jobs } from './jobs.ts';
 import { Modrinth } from './modrinth.ts';
 import { Mods } from './mods.ts';
+import { NewServers } from './new-server.ts';
 import { createOpenApi } from './openapi.ts';
 import { PlayerLists } from './players.ts';
 import { Ports } from './ports.ts';
@@ -38,6 +40,7 @@ import { SettingsEditor } from './server-settings.ts';
 import { Servers } from './servers.ts';
 import type { Services } from './services.ts';
 import { Sleep } from './sleep.ts';
+import { SoftwareSources } from './software.ts';
 import { ServerStore } from './store.ts';
 import { SupervisorClient } from './supervisor-client.ts';
 import { Updater } from './updates.ts';
@@ -117,6 +120,8 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const scheduler = new Scheduler({ db, store, servers, backups, mods, jobs, audit, timeZone: config.timeZone, log, ...pick(options, 'now') });
   const sleep = new Sleep({ store, servers, supervisor, jobs, scheduler, audit, log, ...pick(options, 'now') });
   servers.useKeeper(sleep);
+  const sources = new SoftwareSources();
+  const installer = new Installer(java);
   const release = options.release === undefined ? runningRelease(config.dataDir, path.dirname(fileURLToPath(import.meta.url))) : options.release;
   return {
     config,
@@ -133,6 +138,8 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     players: new PlayerLists(servers, (id) => store.dir(id)),
     settings: new SettingsEditor(store, servers, ports),
     importer: new Importer(store, servers, ports, scheduler),
+    sources,
+    newServers: new NewServers({ db, store, servers, ports, scheduler, supervisor, jobs, sources, installer, log }),
     restic,
     backups,
     restores,
@@ -192,6 +199,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
     const interrupted = services.jobs.takeInterrupted();
     await services.restores.cleanUp(interrupted);
     await services.mods.cleanUp(interrupted);
+    await services.newServers.cleanUp(interrupted);
   };
   let closing: Promise<void> | null = null;
   return {
