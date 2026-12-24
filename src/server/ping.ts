@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { LOGIN } from './login-protocol.ts';
 import { packet, PacketSplitter, text, uint16, varInt } from './packets.ts';
 
 export interface PingResult {
@@ -46,6 +47,30 @@ export async function pingServer(host: string, port: number, timeoutMs = 5000): 
       } catch (error) {
         finish(error as Error);
       }
+    });
+  });
+}
+
+/**
+ * Whether the server lets players log in. It begins to join like a player who was sent there, and hangs up at the first answer.
+ *
+ * Needs the login format of 1.20.2 and newer.
+ */
+export async function answersLogin(host: string, port: number, protocol: number, timeoutMs = 5000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const finish = (answered: boolean) => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(answered);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    socket.on('error', () => finish(false));
+    socket.on('close', () => finish(false));
+    socket.on('data', () => finish(true));
+    socket.on('connect', () => {
+      const greeting = packet(0, varInt(protocol), text(host), uint16(port), varInt(3));
+      socket.write(Buffer.concat([greeting, packet(LOGIN.start, text('UnluckyHosting'), Buffer.alloc(16))]));
     });
   });
 }

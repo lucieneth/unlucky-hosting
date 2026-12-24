@@ -62,6 +62,11 @@ export class Doorman {
     return [...this.visitors].filter((visitor) => visitor.isWaiting).length;
   }
 
+  /** The protocol of somebody who waits, or null when nobody does. */
+  get waitingProtocol(): number | null {
+    return [...this.visitors].find((visitor) => visitor.isWaiting)?.protocol ?? null;
+  }
+
   async open(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       this.listener.once('error', reject);
@@ -122,7 +127,7 @@ class Visitor {
   private readonly options: DoormanOptions;
   private readonly splitter = new PacketSplitter(MAX_PACKET);
   private phase: Phase = 'greeting';
-  private protocol = 0;
+  protocol = 0;
   private host = '';
   private port = 0;
   /** What to say once the client is ready to listen. */

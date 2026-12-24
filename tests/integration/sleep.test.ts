@@ -75,9 +75,12 @@ describe('sleeping', () => {
     expect((await server()).state).toBe('sleeping');
   });
 
-  it('keeps a player waiting and sends them in when the server is ready', async () => {
+  it('keeps a player waiting and sends them in when the server really answers', async () => {
+    file('alpha', 'fake-server.json', { startupMs: 400, deafMs: 700 });
     const result = await join({ port, protocol: NEW, name: 'Alice', host: 'play.example.test' });
     expect(result).toEqual({ end: 'transfer', host: 'play.example.test', port });
+    await expect(pingServer('127.0.0.1', port)).resolves.toBeDefined();
+    file('alpha', 'fake-server.json', { startupMs: 400 });
     expect((await server()).state).toBe('running');
     expect((await test.admin('GET', '/servers/alpha/settings')).body.properties['accepts-transfers']).toBe('true');
     expect(await test.console('alpha')).toContain('Done');

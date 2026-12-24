@@ -12,6 +12,8 @@ import { createInterface } from 'node:readline';
 interface Behaviour {
   version: string;
   startupMs: number;
+  /** How long it closes every connection after it says it is done, like some modded servers. */
+  deafMs: number;
   stopMs: number;
   saveMs: number;
   systemChatSave: boolean;
@@ -24,6 +26,7 @@ interface Behaviour {
 const behaviour: Behaviour = {
   version: '26.3',
   startupMs: 60,
+  deafMs: 0,
   stopMs: 20,
   saveMs: 20,
   systemChatSave: false,
@@ -71,6 +74,7 @@ const levelName = property('level-name', 'world');
 const port = Number(property('server-port', '25565'));
 let pauseTimer: NodeJS.Timeout | null = null;
 let chunk = 0;
+let deafUntil = 0;
 
 function schedulePause(): void {
   if (pauseTimer) clearTimeout(pauseTimer);
@@ -114,7 +118,7 @@ function statusResponse(): Buffer {
 
 const listener = net.createServer((socket) => {
   // Enough for tests: any client that sends something gets the status.
-  socket.once('data', () => socket.write(statusResponse()));
+  socket.once('data', () => (Date.now() < deafUntil ? socket.destroy() : socket.write(statusResponse())));
   socket.on('error', () => socket.destroy());
 });
 const extra = behaviour.extraPorts.map((number) => net.createServer().listen(number, '0.0.0.0'));
@@ -216,6 +220,7 @@ listener.listen(port, '0.0.0.0', () => {
   log(`Starting Minecraft server on *:${port}`);
   setTimeout(() => {
     saveWorld();
+    deafUntil = Date.now() + behaviour.deafMs;
     log('Done (0.060s)! For help, type "help"');
     schedulePause();
   }, behaviour.startupMs);

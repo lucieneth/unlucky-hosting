@@ -8,7 +8,7 @@ import { openFile } from './files.ts';
 import { readJsonIfExists } from './fs-utils.ts';
 import type { Jobs } from './jobs.ts';
 import { protocolOf } from './login-protocol.ts';
-import { pingServer } from './ping.ts';
+import { answersLogin, pingServer } from './ping.ts';
 import { readProperties } from './properties.ts';
 import type { Scheduler } from './scheduler.ts';
 import { ICON_FILE, type Servers, type StartOptions } from './servers.ts';
@@ -22,6 +22,9 @@ const BEFORE_ACTION_MS = 10 * MINUTE_MS;
 const WAIT_LIMIT_MS = 2 * MINUTE_MS;
 const PORT_FREE_LIMIT_MS = 10_000;
 const REOPEN_MS = 30_000;
+/** Players are sent in after this time even when the server still does not answer. */
+const ANSWER_LIMIT_MS = 15_000;
+const ANSWER_RETRY_MS = 100;
 const STATUS_CACHE_MS = 5000;
 const USUAL_START_MS = 30_000;
 const REMEMBERED_STARTS = 5;
@@ -209,8 +212,7 @@ export class Sleep {
     if (this.woken.has(id)) {
       if (state === 'running') {
         this.woken.delete(id);
-        this.aside.get(id)?.sendIn();
-        this.aside.delete(id);
+        void this.letIn(id);
       } else if (state === 'stopping') {
         this.woken.delete(id);
         this.sendAway(id, `${record.name} was stopped.`);
@@ -219,6 +221,29 @@ export class Sleep {
       }
     }
     if (record.asleep || this.doors.has(id)) this.settle(id);
+  }
+
+  /**
+   * Sends in the players who wait, once the server takes them.
+   *
+   * With some mods a server closes new connections without a word for a moment after it says it is done. Players who
+   * come in that moment would be thrown out.
+   */
+  private async letIn(id: string): Promise<void> {
+    const door = this.aside.get(id);
+    if (!door) return;
+    const host = (await this.address(id).catch(() => undefined)) ?? '127.0.0.1';
+    const until = Date.now() + ANSWER_LIMIT_MS;
+    while (this.aside.get(id) === door && Date.now() < until) {
+      if (this.states.get(id) !== 'running') return this.sendAway(id, 'The server was stopped.');
+      const protocol = door.waitingProtocol;
+      if (protocol === null || (await answersLogin(host, door.port, protocol))) break;
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_RETRY_MS));
+    }
+    // The server may have been started again in the meantime, with another doorman.
+    if (this.aside.get(id) !== door) return;
+    door.sendIn();
+    this.aside.delete(id);
   }
 
   private couldNotWake(id: string, reason: string): void {
