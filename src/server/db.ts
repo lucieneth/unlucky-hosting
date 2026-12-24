@@ -141,6 +141,31 @@ const MIGRATIONS = [
   ALTER TABLE servers ADD COLUMN start_times TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE servers ADD COLUMN wake_error TEXT;
   `,
+  `
+  -- What is known about the files in the mods or plugins folder. The folder itself is the truth.
+  CREATE TABLE mods (
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    file TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    modified_at INTEGER NOT NULL,
+    sha512 TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT,
+    side TEXT,
+    source TEXT NOT NULL,
+    project_id TEXT,
+    version_id TEXT,
+    channel TEXT,
+    published_at INTEGER,
+    icon_url TEXT,
+    page_url TEXT,
+    identified INTEGER NOT NULL DEFAULT 0,
+    latest TEXT,
+    PRIMARY KEY (server_id, file)
+  ) STRICT;
+  ALTER TABLE servers ADD COLUMN mods_checked_at INTEGER;
+  `,
 ];
 
 export function openDb(file: string): Db {

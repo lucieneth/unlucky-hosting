@@ -15,10 +15,13 @@ import { Audit } from './audit.ts';
 import { Backups } from './backups.ts';
 import { KeyValue, openDb } from './db.ts';
 import { notFound } from './errors.ts';
+import { Hangar } from './hangar.ts';
 import { Api, toApiError } from './http.ts';
 import { Importer } from './importer.ts';
 import { JavaManager } from './java.ts';
 import { Jobs } from './jobs.ts';
+import { Modrinth } from './modrinth.ts';
+import { Mods } from './mods.ts';
 import { createOpenApi } from './openapi.ts';
 import { PlayerLists } from './players.ts';
 import { Ports } from './ports.ts';
@@ -27,6 +30,7 @@ import { Restores } from './restore.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { backupRoutes } from './routes/backups.ts';
 import { fileRoutes } from './routes/files.ts';
+import { modRoutes } from './routes/mods.ts';
 import { serverRoutes } from './routes/servers.ts';
 import { updateRoutes } from './routes/updates.ts';
 import { Scheduler } from './scheduler.ts';
@@ -46,7 +50,7 @@ export const DB_FILE = 'db.sqlite';
 
 const HEADERS = {
   'content-security-policy':
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; " +
+    "default-src 'self'; img-src 'self' data: blob: https://cdn.modrinth.com https://hangarcdn.papermc.io; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; " +
     "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
@@ -101,7 +105,16 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const restic = new Restic(config.dataDir, config.backupsDir);
   const backups = new Backups({ db, kv, jobs, store, servers, restic, backupsDir: config.backupsDir, log });
   const restores = new Restores({ store, servers, jobs, backups, restic, supervisor, log });
-  const scheduler = new Scheduler({ db, store, servers, backups, jobs, audit, timeZone: config.timeZone, log, ...pick(options, 'now') });
+  const mods = new Mods({
+    db,
+    store,
+    servers,
+    jobs,
+    catalogs: { modrinth: new Modrinth(), hangar: new Hangar() },
+    undoDir: path.join(config.dataDir, 'mod-undo'),
+    log,
+  });
+  const scheduler = new Scheduler({ db, store, servers, backups, mods, jobs, audit, timeZone: config.timeZone, log, ...pick(options, 'now') });
   const sleep = new Sleep({ store, servers, supervisor, jobs, scheduler, audit, log, ...pick(options, 'now') });
   servers.useKeeper(sleep);
   const release = options.release === undefined ? runningRelease(config.dataDir, path.dirname(fileURLToPath(import.meta.url))) : options.release;
@@ -123,6 +136,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     restic,
     backups,
     restores,
+    mods,
     scheduler,
     sleep,
     supervisor,
@@ -162,6 +176,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
   accountRoutes(api, services);
   serverRoutes(api, services);
   fileRoutes(api, services);
+  modRoutes(api, services);
   backupRoutes(api, services);
   updateRoutes(api, services);
   api.file({ path: '/openapi.json', access: 'user', summary: 'This description of the API' }, (ctx) =>
@@ -173,7 +188,10 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
 
   const prepare = async () => {
     await services.supervisor.connectWithRetry();
-    if (!options.trial) await services.restores.cleanUp(services.jobs.takeInterrupted());
+    if (options.trial) return;
+    const interrupted = services.jobs.takeInterrupted();
+    await services.restores.cleanUp(interrupted);
+    await services.mods.cleanUp(interrupted);
   };
   let closing: Promise<void> | null = null;
   return {

@@ -8,7 +8,7 @@ import { api, serverPath } from '../../lib/api.ts';
 import { formatDate } from '../../lib/format.ts';
 import { useLoad } from '../../lib/hooks.ts';
 
-const ACTIONS: Record<Schedule['action'], string> = { restart: 'Restart', start: 'Start', stop: 'Stop', backup: 'Back up', command: 'Run a command' };
+const ACTIONS: Record<Schedule['action'], string> = { restart: 'Restart', start: 'Start', stop: 'Stop', backup: 'Back up', command: 'Run a command', 'check-updates': 'Check for updates' };
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function repeatText(repeat: Schedule['repeat']): string {

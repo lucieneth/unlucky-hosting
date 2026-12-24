@@ -129,6 +129,8 @@ export const Server = z.object({
   needsRestart: z.boolean(),
   /** Minutes without players after which it is put to sleep, 0 means never. */
   sleepAfter: z.number().int(),
+  /** Mods or plugins with a newer version. Operators can not change them, so for them it is 0. */
+  modUpdates: z.number().int(),
   backupError: z.string().nullable(),
   job: Job.nullable(),
 });
@@ -326,7 +328,7 @@ export const Repeat = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('hours'), every: z.number().int().min(1).max(168) }),
 ]);
-export const ScheduleAction = z.enum(['restart', 'start', 'stop', 'backup', 'command']);
+export const ScheduleAction = z.enum(['restart', 'start', 'stop', 'backup', 'command', 'check-updates']);
 export const ScheduleBody = z
   .object({
     action: ScheduleAction,
@@ -348,6 +350,64 @@ export const Schedule = z.object({
   lastResult: z.string().nullable(),
   lastOk: z.boolean().nullable(),
 });
+
+// Mods and plugins
+
+export const CatalogSource = z.enum(['modrinth', 'hangar']);
+export const Mod = z.object({
+  file: z.string().describe('Name in the mods or plugins folder'),
+  enabled: z.boolean(),
+  name: z.string(),
+  version: z.string().nullable(),
+  source: z.enum(['modrinth', 'hangar', 'manual']).describe('Manual means that no catalogue knows this file'),
+  projectId: z.string().nullable(),
+  versionId: z.string().nullable(),
+  side: z.string().nullable().describe('Where it belongs, in the words of the source'),
+  iconUrl: z.string().nullable(),
+  pageUrl: z.string().nullable(),
+  update: z.string().nullable().describe('The newer version, if there is one'),
+});
+export const ModList = z.object({
+  kind: z.enum(['mods', 'plugins']),
+  sources: z.array(CatalogSource),
+  items: z.array(Mod),
+  checkedAt: timestamp.nullable(),
+  undo: z.object({ at: timestamp, count: z.number().int() }).nullable().describe('The last update that can be taken back'),
+  problem: z.string().nullable().describe('Why some of this may be out of date'),
+});
+export const ModSearchQuery = z.object({
+  source: CatalogSource,
+  query: z.string().trim().max(100).default(''),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+});
+export const ModHit = z.object({
+  projectId: z.string(),
+  title: z.string(),
+  author: z.string(),
+  description: z.string(),
+  downloads: z.number().int(),
+  iconUrl: z.string().nullable(),
+  pageUrl: z.string(),
+  installed: z.boolean(),
+});
+export const ModSearch = z.object({ total: z.number().int(), hits: z.array(ModHit) });
+const catalogId = z.string().min(1).max(100);
+export const ModPlanQuery = z.object({ source: CatalogSource, projectId: catalogId });
+export const ModPlan = z.object({
+  items: z
+    .array(z.object({ projectId: z.string(), versionId: z.string(), title: z.string(), iconUrl: z.string().nullable(), version: z.string(), channel: z.string() }))
+    .describe('The first one is the one that was asked for, the rest is what it needs'),
+  missing: z.array(z.string()).describe('What it also needs, but has no version for this server'),
+});
+export const InstallModsBody = z.object({
+  source: CatalogSource,
+  items: z.array(z.object({ projectId: catalogId, versionId: catalogId })).min(1).max(50),
+});
+const modFile = z.string().min(1).max(300);
+export const ModFileQuery = z.object({ file: modFile });
+export const SwitchModBody = z.object({ file: modFile, enabled: z.boolean() });
+export const UpdateModsBody = z.object({ files: z.array(modFile).max(1000).nullable().describe('Null updates everything') });
+export const UploadModQuery = z.object({ name: modFile, overwrite: z.enum(['true', 'false']).default('false') });
 
 // Application
 
@@ -437,3 +497,9 @@ export type UpdateStatus = z.infer<typeof UpdateStatus>;
 export type ConsoleLine = z.infer<typeof ConsoleLine>;
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ServerMessage = z.infer<typeof ServerMessage>;
+export type CatalogSource = z.infer<typeof CatalogSource>;
+export type Mod = z.infer<typeof Mod>;
+export type ModList = z.infer<typeof ModList>;
+export type ModHit = z.infer<typeof ModHit>;
+export type ModSearch = z.infer<typeof ModSearch>;
+export type ModPlan = z.infer<typeof ModPlan>;

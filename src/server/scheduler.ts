@@ -5,6 +5,7 @@ import type { Backups } from './backups.ts';
 import type { Db } from './db.ts';
 import { badRequest, conflict, errorMessage, notFound } from './errors.ts';
 import type { Jobs } from './jobs.ts';
+import { modFolder, type Mods } from './mods.ts';
 import { nextRun } from './schedule-time.ts';
 import type { Servers } from './servers.ts';
 import type { ServerStore } from './store.ts';
@@ -44,6 +45,7 @@ interface Options {
   store: ServerStore;
   servers: Servers;
   backups: Backups;
+  mods: Mods;
   jobs: Jobs;
   audit: Audit;
   timeZone: string;
@@ -118,14 +120,16 @@ export class Scheduler {
     this.plan();
   }
 
-  /** Every server is backed up daily from the beginning. */
-  addDefaultBackup(serverId: string): void {
-    this.create(serverId, { action: 'backup', command: '', repeat: { kind: 'daily', time: '04:00' }, warnMinutes: [], enabled: true });
+  /** Every server is backed up daily from the beginning, and its mods are checked for updates. */
+  addDefaults(serverId: string): void {
+    const daily = (action: Body['action'], time: string) => this.create(serverId, { action, command: '', repeat: { kind: 'daily', time }, warnMinutes: [], enabled: true });
+    daily('backup', '04:00');
+    if (modFolder(this.options.store.get(serverId).software)) daily('check-updates', '05:00');
   }
 
-  /** When something is going to happen with the server. */
+  /** When something is going to happen with the server. Looking for updates does not touch it. */
   nextAction(serverId: string): number | null {
-    return this.enabled().find((row) => row.server_id === serverId)?.next_run_at ?? null;
+    return this.enabled().find((row) => row.server_id === serverId && row.action !== 'check-updates')?.next_run_at ?? null;
   }
 
   // Running them
@@ -188,7 +192,7 @@ export class Scheduler {
   private async run(row: Row, now: number): Promise<void> {
     try {
       const result = await this.perform(row);
-      if (result !== WAS_OFF && result !== WAS_ASLEEP && row.action !== 'backup') this.record(row);
+      if (result !== WAS_OFF && result !== WAS_ASLEEP && row.action !== 'backup' && row.action !== 'check-updates') this.record(row);
       this.finish(row, now, result, true);
     } catch (error) {
       this.finish(row, now, errorMessage(error), false);
@@ -196,9 +200,13 @@ export class Scheduler {
   }
 
   private async perform(row: Row): Promise<string> {
-    const { servers, backups, store } = this.options;
+    const { servers, backups, mods, store } = this.options;
     const id = row.server_id;
     if (row.action === 'backup') return backups.scheduled(id);
+    if (row.action === 'check-updates') {
+      const count = await mods.check(id);
+      return count === 0 ? 'Everything is up to date.' : count === 1 ? '1 update is available.' : `${count} updates are available.`;
+    }
     await this.whenIdle(id);
     const isUp = servers.isUp(id);
     const isAsleep = !isUp && store.get(id).asleep;
@@ -250,7 +258,7 @@ export class Scheduler {
 
   private record(row: Row): void {
     const server = this.options.store.find(row.server_id);
-    const summary = { restart: 'Restarted the server', start: 'Started the server', stop: 'Stopped the server', command: `Ran ${row.command}`, backup: '' }[row.action];
+    const summary = { restart: 'Restarted the server', start: 'Started the server', stop: 'Stopped the server', command: `Ran ${row.command}`, backup: '', 'check-updates': '' }[row.action];
     if (server) this.options.audit.record(WHO, { id: server.id, name: server.name }, `schedule.${row.action}`, summary);
   }
 

@@ -178,6 +178,7 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
       playerAddress: record.playerAddress,
       iconVersion: this.iconVersion(record.id),
       needsRestart: record.needsRestart && isUp(processState),
+      modUpdates: role === 'operator' ? 0 : this.store.modUpdates(record.id),
       backupError: record.backupError,
       job,
     };

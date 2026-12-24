@@ -146,7 +146,7 @@ export class Importer {
       if (isFree) this.store.addPort(record.id, { port: addOn.port, purpose: addOn.purpose, label: addOn.label });
     }
     if (body.acceptEula) await this.servers.acceptEula(record.id);
-    this.scheduler.addDefaultBackup(record.id);
+    this.scheduler.addDefaults(record.id);
     this.servers.touch();
     return record;
   }

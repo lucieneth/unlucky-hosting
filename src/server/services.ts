@@ -6,6 +6,7 @@ import type { Db, KeyValue } from './db.ts';
 import type { Importer } from './importer.ts';
 import type { JavaManager } from './java.ts';
 import type { Jobs } from './jobs.ts';
+import type { Mods } from './mods.ts';
 import type { PlayerLists } from './players.ts';
 import type { Ports } from './ports.ts';
 import type { Restic } from './restic.ts';
@@ -37,6 +38,7 @@ export interface Services {
   restic: Restic;
   backups: Backups;
   restores: Restores;
+  mods: Mods;
   scheduler: Scheduler;
   sleep: Sleep;
   supervisor: SupervisorClient;

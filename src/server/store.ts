@@ -165,6 +165,11 @@ export class ServerStore {
       .all({ serverId: serverId ?? null }) as RegisteredPort[];
   }
 
+  /** How many mods or plugins have a newer version. */
+  modUpdates(serverId: string): number {
+    return this.db.prepare('SELECT count(*) FROM mods WHERE server_id = ? AND latest IS NOT NULL').pluck().get(serverId) as number;
+  }
+
   gamePort(serverId: string): number | null {
     return this.ports(serverId).find((entry) => entry.purpose === 'game')?.port ?? null;
   }
