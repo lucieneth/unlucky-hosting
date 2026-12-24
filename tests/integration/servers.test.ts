@@ -65,6 +65,19 @@ describe('import', () => {
 });
 
 describe('running', () => {
+  test('resource history belongs to one run and only the assigned server is visible', async () => {
+    const user = await app.person('Observer', [{ serverId: 'plimbus', role: 'operator' }]);
+    const resources = async () => (await user('GET', '/servers/plimbus/resources')).body;
+    expect((await user('GET', '/servers/second/resources')).status).toBe(404);
+    expect((await resources()).folderBytes).toBeGreaterThan(0);
+    expect((await resources()).samples).toEqual([]);
+    await start('plimbus');
+    await app.state('plimbus', 'running');
+    if (process.platform === 'linux') await waitFor(async () => (await resources()).samples.length > 0);
+    await stop('plimbus');
+    expect((await resources()).samples).toEqual([]);
+  });
+
   test('start, console, players, restart and stop', async () => {
     expect((await start('plimbus')).status).toBe(200);
     await app.state('plimbus', 'running');

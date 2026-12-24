@@ -109,6 +109,19 @@ export const MaybeJobStarted = z.object({ jobId: z.string().nullable() });
 export const ServerState = z.enum(['stopped', 'starting', 'running', 'paused', 'sleeping', 'stopping', 'crashed', 'working']);
 export const WhoCanWake = z.enum(['known', 'anyone', 'nobody']);
 export const SleepAfter = z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30), z.literal(60)]).describe('Minutes without players, 0 means never');
+export const ResourceSample = z.object({
+  at: timestamp,
+  cpuPercent: z.number().nonnegative().nullable(),
+  residentMb: z.number().nonnegative().nullable(),
+  threads: z.number().int().nonnegative().nullable(),
+});
+export const ServerResources = z.object({
+  samples: z.array(ResourceSample),
+  folderBytes: z.number().nonnegative().nullable(),
+  measuredAt: timestamp.nullable(),
+});
+export type ResourceSample = z.infer<typeof ResourceSample>;
+export type ServerResources = z.infer<typeof ServerResources>;
 export const Server = z.object({
   id: z.string(),
   name: z.string(),

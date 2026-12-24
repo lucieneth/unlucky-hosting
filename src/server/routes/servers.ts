@@ -26,6 +26,7 @@ import {
   PortOverview,
   Server,
   ServerPort,
+  ServerResources,
   ServerSettings,
   SleepBody,
   StartBody,
@@ -36,6 +37,7 @@ import { badRequest, conflict, notFound } from '../errors.ts';
 import { openFile } from '../files.ts';
 import type { Api, Context } from '../http.ts';
 import { listLogs, logPath, readLog } from '../logs.ts';
+import { FolderSizes } from '../resources.ts';
 import { ICON_FILE } from '../servers.ts';
 import { MAX_ICON_BYTES } from '../server-settings.ts';
 import { record, type Services } from '../services.ts';
@@ -55,6 +57,11 @@ const PLAYER_ACTIONS = {
 export function serverRoutes(api: Api, services: Services): void {
   const { servers, store, players, settings, importer, ports, sources, newServers } = services;
   const dir = (ctx: Context<unknown>) => store.dir(ctx.serverId);
+  const sizes = new FolderSizes();
+  api.route({ method: 'GET', path: '/servers/:id/resources', access: 'operator', summary: 'Recent process usage and server folder size', response: ServerResources }, async (ctx) => ({
+    ...await sizes.get(dir(ctx)),
+    samples: servers.resourceSamples(ctx.serverId),
+  }));
 
   /** Only an admin may start a server that does not fit into the memory. */
   const mayForce = (ctx: Context<unknown, { force: boolean }>) => {

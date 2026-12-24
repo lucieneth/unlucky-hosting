@@ -1,6 +1,5 @@
 import { EventEmitter } from 'node:events';
 import { statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Role, Server } from '../shared/api.ts';
 import { logMessage } from '../supervisor/log-events.ts';
@@ -17,6 +16,7 @@ import { protocolOf } from './login-protocol.ts';
 import { pingServer } from './ping.ts';
 import type { Ports } from './ports.ts';
 import { readProperties, writeProperties } from './properties.ts';
+import { ProcessHistory } from './resources.ts';
 import type { ServerRecord, ServerStore } from './store.ts';
 import type { SupervisorClient } from './supervisor-client.ts';
 
@@ -25,13 +25,13 @@ const PING_PAUSED_MS = 30_000;
 const PING_FAILURES_SHOWN = 2;
 /** A big world with many mods can take a while to save. */
 const STOP_LIMIT_MS = 15 * 60_000;
-const PAGE_BYTES = 4096;
 const JOIN_LEAVE = /^([A-Za-z0-9_.*-]{1,32}) (joined|left) the game$/;
 export const ICON_FILE = 'server-icon.png';
 
 export const EULA_TEXT = '# Accepted in Unlucky Hosting. The agreement: https://aka.ms/MinecraftEULA\neula=true\n';
 
 interface Live {
+  history: ProcessHistory;
   online: number;
   max: number;
   sample: string[];
@@ -138,6 +138,10 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
     return live?.answered ? live.online : null;
   }
 
+  resourceSamples(id: string) {
+    return this.live.get(id)?.history.samples.slice() ?? [];
+  }
+
   /** How long nobody has been online. Null when somebody is, or when it is not known. */
   emptyForMs(id: string): number | null {
     const since = this.live.get(id)?.emptySince ?? null;
@@ -209,7 +213,7 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
       if (live?.timer) clearTimeout(live.timer);
       this.live.delete(status.id);
     } else if (!live) {
-      const fresh: Live = { online: 0, max: 0, sample: [], answered: false, failures: 0, emptySince: null, names: new Set(), memoryUsedMb: null, timer: null };
+      const fresh: Live = { history: new ProcessHistory(), online: 0, max: 0, sample: [], answered: false, failures: 0, emptySince: null, names: new Set(), memoryUsedMb: null, timer: null };
       this.live.set(status.id, fresh);
       this.schedule(status.id, fresh, 0);
     } else if (status.state === 'running' && !live.answered) {
@@ -227,7 +231,7 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
     const status = this.process(id);
     if (!status || !isUp(status.state)) return;
     const before = JSON.stringify([live.online, live.max, live.answered, live.sample, live.memoryUsedMb]);
-    live.memoryUsedMb = await readMemoryUsedMb(status.pid);
+    live.memoryUsedMb = await live.history.sample(status.pid);
     const port = this.store.gamePort(id);
     if (status.state === 'running' && port !== null) {
       try {
@@ -471,10 +475,4 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
     const file = path.join(this.store.dir(id), 'eula.txt');
     if (!(await eulaAccepted(this.store.dir(id)))) await writeFileAtomic(file, EULA_TEXT);
   }
-}
-
-async function readMemoryUsedMb(pid: number | null): Promise<number | null> {
-  if (pid === null || process.platform !== 'linux') return null;
-  const statm = await readFile(`/proc/${pid}/statm`, 'utf8').catch(() => null);
-  return statm === null ? null : Math.round((Number(statm.split(' ')[1]) * PAGE_BYTES) / (1024 * 1024));
 }

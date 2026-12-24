@@ -81,6 +81,14 @@ test('a server starts and takes commands', async () => {
   await look('console');
 });
 
+test('resources show this server’s storage, heap limit and player count', async () => {
+  await tab('Resources');
+  await expect(page.getByText('Java heap limit')).toBeVisible();
+  await expect(page.getByText('1 / 20', { exact: true })).toBeVisible();
+  await expect(page.getByText('Server files').locator('..')).toContainText(/\d+ (B|KB|MB)/);
+  await look('resources');
+});
+
 test('players', async () => {
   await tab('Players');
   await expect(page.getByText('Steve').first()).toBeVisible();
@@ -179,7 +187,9 @@ test('an operator sees only their server', async ({ browser, app }, info) => {
   await expect(guest.getByRole('main').getByText('Plimbus').first()).toBeVisible();
   await expect(guest.getByText('atm-10')).toHaveCount(0);
   await guest.goto('/servers/plimbus');
-  await expect(guest.getByRole('navigation', { name: 'Server' }).getByRole('link')).toHaveText(['Console', 'Players']);
+  await expect(guest.getByRole('navigation', { name: 'Server' }).getByRole('link')).toHaveText(['Console', 'Players', 'Resources']);
+  await guest.getByRole('link', { name: 'Resources' }).click();
+  await expect(guest.getByText('Server files', { exact: true })).toBeVisible();
   await guest.goto('/servers/atm-10');
   await expect(guest.getByRole('navigation', { name: 'Server' })).toHaveCount(0);
   await other.close();
