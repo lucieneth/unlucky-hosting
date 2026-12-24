@@ -413,28 +413,31 @@ export class Mods {
 
   /** Reads the folder. Only new and changed files are opened. */
   private scan(serverId: string): Promise<Row[]> {
-    return this.exclusive(serverId, async () => {
-      const dir = await this.folder(serverId);
-      const known = new Map(this.rows(serverId).map((row) => [row.file, row]));
-      const present = new Set<string>();
-      const names = await readdir(dir).catch((error: unknown) => {
-        if (isMissing(error)) return [];
-        throw error;
-      });
-      for (const file of names) {
-        if (file.startsWith('.') || !enabledName(file).toLowerCase().endsWith(JAR)) continue;
-        const info = await lstat(path.join(dir, file)).catch(() => null);
-        if (!info?.isFile()) continue;
-        present.add(file);
-        const isSame = (row: Row | undefined) => row?.size === info.size && row.modified_at === Math.round(info.mtimeMs);
-        if (isSame(known.get(file))) continue;
-        const renamed = known.get(otherName(file));
-        if (renamed && isSame(renamed)) await this.remember(serverId, dir, file, renamed);
-        else await this.read(serverId, dir, file);
-      }
-      for (const file of known.keys()) if (!present.has(file)) this.forget(serverId, file);
-      return this.rows(serverId);
+    return this.exclusive(serverId, () => this.readFolder(serverId));
+  }
+
+  /** Only for work that already holds the server's queue, `scan` would wait for itself there. */
+  private async readFolder(serverId: string): Promise<Row[]> {
+    const dir = await this.folder(serverId);
+    const known = new Map(this.rows(serverId).map((row) => [row.file, row]));
+    const present = new Set<string>();
+    const names = await readdir(dir).catch((error: unknown) => {
+      if (isMissing(error)) return [];
+      throw error;
     });
+    for (const file of names) {
+      if (file.startsWith('.') || !enabledName(file).toLowerCase().endsWith(JAR)) continue;
+      const info = await lstat(path.join(dir, file)).catch(() => null);
+      if (!info?.isFile()) continue;
+      present.add(file);
+      const isSame = (row: Row | undefined) => row?.size === info.size && row.modified_at === Math.round(info.mtimeMs);
+      if (isSame(known.get(file))) continue;
+      const renamed = known.get(otherName(file));
+      if (renamed && isSame(renamed)) await this.remember(serverId, dir, file, renamed);
+      else await this.read(serverId, dir, file);
+    }
+    for (const file of known.keys()) if (!present.has(file)) this.forget(serverId, file);
+    return this.rows(serverId);
   }
 
   private async read(serverId: string, dir: string, file: string): Promise<void> {
@@ -546,7 +549,8 @@ export class Mods {
   }
 
   private async find(serverId: string, file: string): Promise<Row> {
-    const row = this.options.db.prepare('SELECT * FROM mods WHERE server_id = ? AND file = ?').get(serverId, file) as Row | undefined;
+    // The table knows nothing about files that were added since the folder was last read.
+    const row = (await this.readFolder(serverId)).find((entry) => entry.file === file);
     if (!row || !(await exists(path.join(await this.folder(serverId), file)))) throw notFound('That file does not exist any more.');
     return row;
   }

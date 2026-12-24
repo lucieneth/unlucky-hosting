@@ -7,6 +7,8 @@ It runs in one container on TrueNAS, without a custom image, without the Docker 
 - [Install on TrueNAS](#install-on-truenas)
 - [Moving from Crafty](#moving-from-crafty)
 - [Updating](#updating)
+- [Sleeping servers](#sleeping-servers)
+- [Mods and plugins](#mods-and-plugins)
 - [Backups](#backups)
 - [Ports](#ports)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -132,6 +134,21 @@ sudo mv current-release.new current-release
 ```sh
 sudo rm -r /mnt/SSDs/apps/unlucky-hosting/data/releases
 ```
+
+## Sleeping servers
+
+A server where nobody has played for 10 minutes turns off and frees its memory. It still shows up in the server list of Minecraft, and joining it turns it on again. Refreshing the list does not. The time and who can wake it up are in **Settings → Performance** of the server.
+
+- **Minecraft 1.20.5 and newer:** players click **Join** once, wait, and are let in when the server is ready. For that the application sets `accepts-transfers=true` in `server.properties`.
+- **Older Minecraft:** players get a message with the expected time and join again.
+- By default only players on the whitelist can wake it up, or without a whitelist those who have played there before. Banned players never can.
+- A sleeping server stays asleep when the container restarts, and a planned restart does not wake it up.
+
+## Mods and plugins
+
+The **Mods** or **Plugins** tab recognizes files from Modrinth, for Paper and Purpur also from Hangar. The rest is marked **Manual** and is not updated.
+
+New servers look for updates every day at 5:00 and only say how many there are. Nothing is installed by itself. **Update all** keeps the old files, and **Undo update** brings them back.
 
 ## Backups
 

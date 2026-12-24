@@ -81,4 +81,14 @@ export function softwareLine(server: { software: Software; mcVersion: string | n
   return server.mcVersion ? `${softwareName(server.software)} ${server.mcVersion}` : softwareName(server.software);
 }
 
+/** Which kind of add-ons a server takes, if any. */
+export function addOns(software: Software): 'mods' | 'plugins' | null {
+  if (software === 'paper' || software === 'purpur') return 'plugins';
+  return software === 'fabric' || software === 'forge' || software === 'neoforge' ? 'mods' : null;
+}
+
+const COUNT = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
+/** 1234567 is 1.2M. */
+export const formatCount = (count: number) => COUNT.format(count).toUpperCase();
+
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;

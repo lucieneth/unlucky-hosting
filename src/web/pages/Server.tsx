@@ -9,7 +9,7 @@ import { StateLabel } from '../components/state.tsx';
 import { attempt } from '../components/toasts.tsx';
 import { Button, ButtonLink, Card, Chip, cx, Loading, Notice, Progress } from '../components/ui.tsx';
 import { api, serverPath } from '../lib/api.ts';
-import { formatDuration, formatMemory, softwareLine } from '../lib/format.ts';
+import { addOns, formatDuration, formatMemory, softwareLine } from '../lib/format.ts';
 import { useNow, useOpenTabInView, useTitle } from '../lib/hooks.ts';
 import { useLive } from '../lib/live.ts';
 import { NotFoundPage } from './NotFound.tsx';
@@ -17,16 +17,26 @@ import { ConsoleTab } from './server/Console.tsx';
 import { PlayersTab } from './server/Players.tsx';
 
 const BackupsTab = lazy(() => import('./server/Backups.tsx'));
+const ModsTab = lazy(() => import('./server/Mods.tsx'));
 const SchedulesTab = lazy(() => import('./server/Schedules.tsx'));
 const SettingsTab = lazy(() => import('./server/Settings.tsx'));
 
 const TABS = [
   { id: 'console', label: 'Console', Page: ConsoleTab, manager: false },
   { id: 'players', label: 'Players', Page: PlayersTab, manager: false },
+  { id: 'mods', label: 'Mods', Page: ModsTab, manager: true },
   { id: 'backups', label: 'Backups', Page: BackupsTab, manager: true },
   { id: 'schedules', label: 'Schedules', Page: SchedulesTab, manager: true },
   { id: 'settings', label: 'Settings', Page: SettingsTab, manager: true },
 ];
+
+/** The tabs this person can open on this server. */
+function tabsOf(server: Server) {
+  const kind = addOns(server.software);
+  return TABS.filter((tab) => (!tab.manager || server.role !== 'operator') && (tab.id !== 'mods' || kind !== null)).map((tab) =>
+    tab.id === 'mods' && kind === 'plugins' ? { ...tab, label: 'Plugins' } : tab,
+  );
+}
 
 function Uptime({ since }: { since: number }) {
   return <>{formatDuration(useNow(10_000) - since)}</>;
@@ -53,7 +63,7 @@ function Header({ server }: { server: Server }) {
             <span className="text-muted">{softwareLine(server)}</span>
           </p>
         </div>
-        <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
           <ServerActions server={server} />
         </div>
       </div>
@@ -131,7 +141,7 @@ function Tabs({ server, active }: { server: Server; active: string }) {
   return (
     <nav aria-label="Server" className="overflow-x-auto rounded-xl border border-line bg-panel p-1 [scrollbar-width:none]">
       <div ref={list} className="flex gap-1">
-        {TABS.filter((tab) => !tab.manager || server.role !== 'operator').map((tab) => (
+        {tabsOf(server).map((tab) => (
           <NavLink
             key={tab.id}
             to={`/servers/${encodeURIComponent(server.id)}/${tab.id}`}
@@ -153,7 +163,7 @@ export function ServerPage() {
   const { id = '', tab: wanted = 'console' } = useParams();
   const { servers } = useLive();
   const server = servers?.find((entry) => entry.id === id);
-  const tab = TABS.find((entry) => entry.id === wanted && (!entry.manager || (server && server.role !== 'operator')));
+  const tab = server && tabsOf(server).find((entry) => entry.id === wanted);
   useTitle(server && tab ? `${server.name}, ${tab.label}` : '');
 
   // A server that was open here and is gone was deleted, or the access to it was taken away.

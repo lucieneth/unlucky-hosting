@@ -1,11 +1,11 @@
-import { MemoryStick, Plus, Server as ServerSymbol, TriangleAlert, Users } from 'lucide-react';
+import { CircleArrowUp, MemoryStick, Plus, Server as ServerSymbol, TriangleAlert, Users } from 'lucide-react';
 import { Link } from 'react-router';
 import type { Server, SystemInfo } from '../../shared/api.ts';
 import { ServerActions } from '../components/ServerActions.tsx';
 import { ServerIcon } from '../components/ServerIcon.tsx';
 import { StateLabel } from '../components/state.tsx';
 import { ButtonLink, Card, Chip, Empty, Loading, PageTitle, Progress } from '../components/ui.tsx';
-import { formatMemory, softwareLine } from '../lib/format.ts';
+import { addOns, formatMemory, plural, softwareLine } from '../lib/format.ts';
 import { useLoad, useTitle } from '../lib/hooks.ts';
 import { useLive } from '../lib/live.ts';
 import { useMe } from '../lib/session.tsx';
@@ -41,6 +41,12 @@ function ServerCard({ server }: { server: Server }) {
         </div>
       )}
       {(server.state === 'crashed' || server.state === 'sleeping') && server.note && <p className="text-sm text-bad">{server.note}</p>}
+      {server.modUpdates > 0 && (
+        <Link to={`${address}/mods`} className="flex items-center gap-2 self-start text-sm text-muted hover:text-ink">
+          <CircleArrowUp className="size-4 shrink-0 text-main" aria-hidden />
+          {plural(server.modUpdates, addOns(server.software) === 'plugins' ? 'plugin update' : 'mod update')}
+        </Link>
+      )}
       {server.backupError && (
         <p className="flex items-start gap-2 text-sm text-warn">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-label="Warning" />

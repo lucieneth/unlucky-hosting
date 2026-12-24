@@ -5,7 +5,7 @@ import { ConfirmDialog } from '../../components/dialog.tsx';
 import { attempt } from '../../components/toasts.tsx';
 import { Button, cx, Field, IconButton, LoadState, Section, Select, Switch, TextInput } from '../../components/ui.tsx';
 import { api, serverPath } from '../../lib/api.ts';
-import { formatDate } from '../../lib/format.ts';
+import { addOns, formatDate } from '../../lib/format.ts';
 import { useLoad } from '../../lib/hooks.ts';
 
 const ACTIONS: Record<Schedule['action'], string> = { restart: 'Restart', start: 'Start', stop: 'Stop', backup: 'Back up', command: 'Run a command', 'check-updates': 'Check for updates' };
@@ -57,11 +57,13 @@ function ScheduleDialog({ server, schedule, onDone, onClose }: { server: Server;
         <Field label="What to do">
           {(props) => (
             <Select {...props} value={action} onChange={(event) => setAction(event.target.value as Schedule['action'])}>
-              {Object.entries(ACTIONS).map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
+              {Object.entries(ACTIONS)
+                .filter(([id]) => id !== 'check-updates' || addOns(server.software) !== null)
+                .map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
             </Select>
           )}
         </Field>

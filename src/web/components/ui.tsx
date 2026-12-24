@@ -110,17 +110,30 @@ export function SearchInput({ label, className, ...rest }: ComponentProps<'input
   );
 }
 
-export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (checked: boolean) => void; label: string; hint?: ReactNode; disabled?: boolean }) {
+interface SwitchProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  hint?: ReactNode;
+  disabled?: boolean;
+  /** Without the text next to it, for lists where the row already says what it is. */
+  bare?: boolean;
+}
+
+export function Switch({ checked, onChange, label, hint, disabled, bare }: SwitchProps) {
   return (
-    <label className={cx('flex items-start gap-3', disabled && 'opacity-60')}>
+    <label title={bare ? label : undefined} className={cx('flex gap-3', bare ? 'min-h-10 items-center px-1' : 'items-start', disabled && 'opacity-60')}>
       <input type="checkbox" role="switch" className="peer sr-only" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span
         aria-hidden
-        className="mt-0.5 flex h-6 w-10 shrink-0 items-center rounded-full border border-line bg-page p-0.5 transition-colors peer-checked:bg-main peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-main [&>span]:bg-muted peer-checked:[&>span]:translate-x-4 peer-checked:[&>span]:bg-main-ink"
+        className={cx(
+          !bare && 'mt-0.5',
+          'flex h-6 w-10 shrink-0 items-center rounded-full border border-line bg-page p-0.5 transition-colors peer-checked:bg-main peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-main [&>span]:bg-muted peer-checked:[&>span]:translate-x-4 peer-checked:[&>span]:bg-main-ink',
+        )}
       >
         <span className="size-4.5 rounded-full transition-transform" />
       </span>
-      <span className="min-w-0">
+      <span className={bare ? 'sr-only' : 'min-w-0'}>
         <span className="font-bold">{label}</span>
         {hint && <span className="block text-sm text-muted">{hint}</span>}
       </span>
