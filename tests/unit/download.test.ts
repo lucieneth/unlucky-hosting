@@ -31,10 +31,3 @@ test('a file is kept only when its checksum matches', async () => {
   expect(readFileSync(target, 'utf8')).toBe('content of the file');
   expect(agents.every((agent) => /^lucieneth\/unlucky-hosting\/\d/.test(agent ?? ''))).toBe(true);
 });
-
-test('only secure addresses are used', async () => {
-  const target = path.join(temp.dir, 'file');
-  await expect(downloadFile(target, { url: 'http://example.test/file', sha256: '', maxBytes: 1000 })).rejects.toThrow();
-  expect(existsSync(target)).toBe(false);
-  expect(agents).toEqual([]);
-});

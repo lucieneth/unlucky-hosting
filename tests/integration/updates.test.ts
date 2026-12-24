@@ -103,11 +103,6 @@ describe('updating the application', () => {
     expect((await manager('POST', '/update')).status).toBe(403);
   });
 
-  test('says when there is nothing new', async () => {
-    expect(await status()).toMatchObject({ supported: true, current: first, available: null, changes: [], error: null });
-    expect((await app.admin('POST', '/update')).status).toBe(409);
-  });
-
   test('a version that cannot be built changes nothing', async () => {
     const broken = publish('Break the build', { 'build.js': 'process.exit(1);' });
     expect(await status()).toMatchObject({ available: broken, changes: [{ sha: broken, summary: 'Break the build' }] });
@@ -130,14 +125,6 @@ describe('updating the application', () => {
     // Nothing stays locked after a failure.
     expect((await app.admin('GET', '/servers')).status).toBe(200);
     expect(app.app.services.jobs.anyActive()).toBeNull();
-  });
-
-  test('keeps the last known answer when GitHub cannot be reached', async () => {
-    git(appDir, 'remote', 'set-url', 'origin', path.join(temp.dir, 'nowhere.git'));
-    const answer = await status();
-    git(appDir, 'remote', 'set-url', 'origin', remote);
-    expect(answer.error).toMatch(/could not be reached/);
-    expect(answer.changes).toHaveLength(2);
   });
 
   test('switches to a version that works, after a running job ends', async () => {

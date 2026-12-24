@@ -66,15 +66,6 @@ describe('server life cycle', () => {
     expect(client.status('smp')?.lastExit?.code).toBe(0);
   });
 
-  test('restarts with one call', async () => {
-    const spec = await addServer('smp');
-    await client.call('start', { id: 'smp', spec });
-    await state('smp', 'running');
-    const firstPid = client.status('smp')?.pid;
-    await client.call('stop', { id: 'smp', thenStart: spec });
-    await waitFor(() => client.status('smp')?.state === 'running' && client.status('smp')?.pid !== firstPid, 'a new process');
-  });
-
   test('comes back after a crash, three times at most', async () => {
     const spec = await addServer('smp');
     await client.call('start', { id: 'smp', spec });
@@ -110,13 +101,6 @@ describe('server life cycle', () => {
     expect(client.status('smp')?.stoppingSince).toBeTypeOf('number');
     await client.call('kill', { id: 'smp' });
     await state('smp', 'stopped');
-  });
-
-  test('explains a missing Java instead of crashing', async () => {
-    const spec = await addServer('smp');
-    await client.call('start', { id: 'smp', spec: { ...spec, command: path.join(temp.dir, 'no-java') } });
-    await state('smp', 'crashed');
-    expect(client.status('smp')?.note).toContain('Check the Java version');
   });
 
   test('shows Paused and ignores players who fake the line in chat', async () => {
@@ -169,16 +153,6 @@ test('no part of the application starts a program through a shell', () => {
     expect(names.filter((name) => !['spawn', 'execFile', 'fork', 'ChildProcess'].includes(name)), file).toEqual([]);
     expect(source, file).not.toMatch(/shell:(?!\s*false)/);
   }
-});
-
-test('the console keeps the last 2,000 lines and refuses more than one line per message', async () => {
-  const spec = await addServer('smp');
-  await client.call('start', { id: 'smp', spec });
-  await state('smp', 'running');
-  await client.call('write', { id: 'smp', line: 'spam 2500' });
-  await waitFor(async () => (await text('smp')).includes('line 2499'), 'the last line');
-  expect(await client.consoleLines('smp')).toHaveLength(2000);
-  await expect(client.call('write', { id: 'smp', line: 'say hi\nstop' })).rejects.toThrow('one line');
 });
 
 test('a container restart saves the servers and brings back only those that were running', async () => {

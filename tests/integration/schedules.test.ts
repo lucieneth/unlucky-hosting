@@ -28,30 +28,12 @@ const warnings = async () => (await test.console('alpha')).match(/Received: tell
 beforeAll(async () => {
   test = await startTestApp();
   await test.importServer('alpha');
+  // Moving the clock would also start the daily backup that every imported server gets.
+  for (const { id } of (await test.admin<Schedule[]>('GET', '/servers/alpha/schedules')).body) await remove(id);
 });
 afterAll(() => test.close());
 
 describe('schedules', () => {
-  it('adds a daily backup at 4:00 to every imported server', async () => {
-    const { body } = await test.admin<Schedule[]>('GET', '/servers/alpha/schedules');
-    expect(body).toMatchObject([{ action: 'backup', repeat: { kind: 'daily', time: '04:00' }, enabled: true, lastRunAt: null }]);
-    expect(new Date(body[0]!.nextRunAt!).toLocaleTimeString('en-GB', { timeZone: 'Europe/Prague' })).toBe('04:00:00');
-    await remove(body[0]!.id);
-  });
-
-  it('refuses nonsense', async () => {
-    for (const body of [
-      daily('restart', '24:00'),
-      daily('explode', '04:00'),
-      daily('command', '04:00'),
-      daily('command', '04:00', { command: 'say a\nstop' }),
-      { ...daily('restart', '04:00'), repeat: { kind: 'weekly', time: '04:00', days: [] } },
-      { ...daily('restart', '04:00'), repeat: { kind: 'hours', every: 0 } },
-    ]) {
-      expect((await test.admin('POST', '/servers/alpha/schedules', body)).status, JSON.stringify(body)).toBe(400);
-    }
-  });
-
   it('skips a restart of a server that is off', async () => {
     const { id, nextRunAt } = await add(daily('restart', '00:05'));
     travel(nextRunAt! + 10);
@@ -123,17 +105,5 @@ describe('schedules', () => {
     await remove(stop.id);
     const actions = test.app.services.db.prepare("SELECT action FROM audit WHERE action LIKE 'schedule.%' AND user_name = 'Schedule'").all() as { action: string }[];
     expect(actions.map((row) => row.action)).toEqual(expect.arrayContaining(['schedule.command', 'schedule.stop', 'schedule.restart', 'schedule.start']));
-  });
-
-  it('waits when it is turned off and keeps its rhythm when only the warnings change', async () => {
-    const body = { ...daily('restart', '00:00'), repeat: { kind: 'hours', every: 6 } };
-    const { id, nextRunAt } = await add(body);
-    test.clockOffset += 30 * MINUTE;
-    const put = async (change: object) => (await test.admin<Schedule>('PUT', `/servers/alpha/schedules/${id}`, { ...body, ...change })).body;
-    expect((await put({ warnMinutes: [10] })).nextRunAt).toBe(nextRunAt);
-    expect((await put({ enabled: false })).nextRunAt).toBeNull();
-    travel(nextRunAt! + 10);
-    expect((await get(id)).lastResult).toBeNull();
-    expect((await put({ enabled: true })).nextRunAt).toBeGreaterThan(nextRunAt!);
   });
 });

@@ -184,9 +184,6 @@ function handle(line: string): void {
     case 'args':
       log(`ARGS ${JSON.stringify(process.argv.slice(2))}`);
       return;
-    case 'spam':
-      for (let index = 0; index < Number(argument); index++) log(`line ${index}`);
-      return;
     default:
       log(`Received: ${line}`);
   }
