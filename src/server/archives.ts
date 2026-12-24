@@ -14,6 +14,7 @@ export interface ExtractOptions {
   maxEntries: number;
   /** Leaves links out instead of refusing the archive. */
   skipLinks?: boolean;
+  onProgress?: (bytes: number) => void;
 }
 
 const refuse = (reason: string) => new ApiError(400, 'bad-archive', `The archive was refused: ${reason}.`);
@@ -47,6 +48,7 @@ class Limits {
     return new Transform({
       transform: (chunk: Buffer, _encoding, done) => {
         this.bytes += chunk.length;
+        this.options.onProgress?.(this.bytes);
         done(this.bytes > this.options.maxBytes ? refuse('it is too large when unpacked') : null, chunk);
       },
     });

@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './fixtures.ts';
 
@@ -31,6 +31,8 @@ const look = async (name: string, info = test.info()) => {
   expect(extra, `${name} fits the width of the screen`).toBeLessThanOrEqual(0);
 };
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+/** A file or a folder in the file browser. The size and the date follow the name. */
+const file = (name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name.replaceAll('.', '\\.')}`) });
 const dialog = () => page.getByRole('dialog');
 const inDialog = (name: string) => dialog().getByRole('button', { name, exact: true });
 const tab = (name: string) => page.getByRole('navigation', { name: 'Server' }).getByRole('link', { name, exact: true }).click();
@@ -116,28 +118,84 @@ test('settings that need a restart say so', async () => {
 
 test('files can be edited and a change is not lost by accident', async ({ app }) => {
   await page.goto('/servers/plimbus/settings/files');
-  await expect(button(/^server\.properties/)).toBeVisible();
+  await expect(page).toHaveURL(/\/servers\/plimbus\/files$/);
   await look('files');
-  await button(/^server\.properties/).click();
+  await file('server.properties').click();
   const editor = page.getByRole('textbox', { name: 'Contents of server.properties' });
   await editor.click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('# my note\n');
   await look('editor');
-  await inDialog('Close').last().click();
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
   await expect(page.getByText('Close without saving?')).toBeVisible();
   await button('Cancel').click();
-  await inDialog('Save').click();
+  await button('Save').click();
   await expect(page.getByText(/^Saved\./)).toBeVisible();
-  await inDialog('Close').last().click();
-  await expect(editor).toBeHidden();
   expect(readFileSync(path.join(app.serversDir, 'plimbus/server.properties'), 'utf8')).toMatch(/^# my note\n/);
 
+  await editor.click();
+  await page.keyboard.type('thrown away');
+  await page.goBack();
+  await inDialog('Throw changes away').click();
+  await expect(editor).toBeHidden();
+  await expect(file('server.properties')).toBeVisible();
+});
+
+test('files are created, packed, unpacked, moved and deleted', async ({ app }) => {
+  const at = (...parts: string[]) => path.join(app.serversDir, 'plimbus', ...parts);
+  const more = async (name: string, action: string) => {
+    await button(`More for ${name}`).click();
+    await button(action).click();
+  };
+  await button('New folder').click();
+  await page.getByLabel('Name', { exact: true }).fill('notes');
+  await inDialog('Create').click();
+  await expect(page.getByText('This folder is empty.')).toBeVisible();
+  await button('New file').click();
+  await page.getByLabel('Name', { exact: true }).fill('list.json');
+  await inDialog('Create').click();
+  await page.getByRole('textbox', { name: 'Contents of list.json' }).click();
+  await page.keyboard.type('{"a": oops');
+  await expect(page.locator('.cm-lint-marker-error')).toBeVisible();
+  await look('editor-json');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByText(/^Saved\./)).toBeVisible();
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
+
   await page.getByLabel('Files to upload').setInputFiles({ name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') });
-  await expect(button(/^hello\.txt/)).toBeVisible();
-  await button('Delete hello.txt').click();
+  await expect(file('hello.txt')).toBeVisible();
+  await page.getByLabel('Select all').check();
+  await look('files-selected');
+  await button('ZIP').click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('notes.zip');
+  await inDialog('Pack').click();
+  await button(/^notes\.zip/).click();
+  await page.getByLabel('Folder name').fill('again');
+  await look('unpack');
+  await inDialog('Unpack').click();
+  await file('again').click();
+  await expect(file('hello.txt')).toBeVisible();
+  expect(readFileSync(at('notes', 'again', 'hello.txt'), 'utf8')).toBe('hi');
+
+  await button('More for hello.txt').click();
+  await look('files-menu');
+  await button('Rename').click();
+  await page.getByLabel('Name', { exact: true }).fill('moved.txt');
+  await inDialog('Rename').click();
+  await more('moved.txt', 'Move');
+  await dialog().getByRole('button', { name: 'plimbus', exact: true }).click();
+  await look('files-move');
+  await inDialog('Move here').click();
+  await expect(file('moved.txt')).toBeHidden();
+  expect(existsSync(at('moved.txt'))).toBe(true);
+
+  await page.getByRole('navigation', { name: 'Folder' }).getByRole('link', { name: 'plimbus' }).click();
+  await page.getByLabel('Select notes').check();
+  await page.getByLabel('Select moved.txt').check();
+  await page.getByRole('group', { name: 'With the selected' }).getByRole('button', { name: 'Delete' }).click();
   await inDialog('Delete').click();
-  await expect(button(/^hello\.txt/)).toBeHidden();
+  await expect(file('moved.txt')).toBeHidden();
+  expect(existsSync(at('notes'))).toBe(false);
 });
 
 test('a restart at 0:05 with warnings', async () => {

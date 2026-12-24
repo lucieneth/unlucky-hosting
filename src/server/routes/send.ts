@@ -4,13 +4,15 @@ import { ApiError } from '../errors.ts';
 import type { OpenedFile } from '../files.ts';
 import type { Context } from '../http.ts';
 
+export function asAttachment(reply: FastifyReply, name: string): void {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\%]/g, '_');
+  reply.header('content-disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`);
+}
+
 /** Without a type the browser only offers to save the file and never shows it as a page. */
 export function sendFile(ctx: Context<unknown>, file: OpenedFile, type?: string): FastifyReply {
   const { reply } = ctx;
-  if (!type) {
-    const ascii = file.name.replace(/[^\x20-\x7e]|["\\%]/g, '_');
-    reply.header('content-disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`);
-  }
+  if (!type) asAttachment(reply, file.name);
   reply.type(type ?? 'application/octet-stream').header('content-length', file.size);
   if (file.size === 0) {
     void file.close();

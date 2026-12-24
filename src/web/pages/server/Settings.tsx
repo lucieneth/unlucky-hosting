@@ -1,7 +1,6 @@
-import { lazy, Suspense } from 'react';
-import { NavLink, useParams } from 'react-router';
+import { Navigate, NavLink, useLocation, useParams } from 'react-router';
 import type { Server, ServerSettings } from '../../../shared/api.ts';
-import { cx, Loading, LoadState } from '../../components/ui.tsx';
+import { cx, LoadState } from '../../components/ui.tsx';
 import { serverPath } from '../../lib/api.ts';
 import { useLoad, useOpenTabInView, type Loaded } from '../../lib/hooks.ts';
 import { NotFoundPage } from '../NotFound.tsx';
@@ -9,8 +8,6 @@ import { DeleteSettings } from './DeleteServer.tsx';
 import { GeneralSettings } from './General.tsx';
 import { NetworkSettings } from './Network.tsx';
 import { PerformanceSettings } from './Performance.tsx';
-
-const FilesSettings = lazy(() => import('./Files.tsx'));
 
 export interface SettingsProps {
   server: Server;
@@ -22,16 +19,18 @@ const PAGES = [
   { id: 'general', label: 'General', Page: GeneralSettings, admin: false },
   { id: 'performance', label: 'Performance', Page: PerformanceSettings, admin: true },
   { id: 'network', label: 'Network', Page: NetworkSettings, admin: true },
-  { id: 'files', label: 'Files', Page: FilesSettings, admin: false },
   { id: 'delete', label: 'Delete server', Page: DeleteSettings, admin: true },
 ];
 
 export default function SettingsTab({ server }: { server: Server }) {
   const { sub = 'general' } = useParams();
+  const { search } = useLocation();
   const loaded = useLoad<ServerSettings>(serverPath(server.id, '/settings'));
   const pages = PAGES.filter((page) => !page.admin || server.role === 'admin');
   const page = pages.find((entry) => entry.id === sub);
   const bar = useOpenTabInView<HTMLElement>(page?.id ?? '');
+  // Files used to be here, so old links keep working.
+  if (sub === 'files') return <Navigate to={`/servers/${encodeURIComponent(server.id)}/files${search}`} replace />;
   if (!page) return <NotFoundPage />;
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
@@ -52,9 +51,7 @@ export default function SettingsTab({ server }: { server: Server }) {
       </nav>
       <div className="min-w-0">
         {loaded.data ? (
-          <Suspense fallback={<Loading />}>
-            <page.Page server={server} settings={loaded.data} loaded={loaded} />
-          </Suspense>
+          <page.Page server={server} settings={loaded.data} loaded={loaded} />
         ) : (
           <LoadState error={loaded.error} reload={loaded.reload} />
         )}

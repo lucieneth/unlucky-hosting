@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { PASSWORD, startTestApp, tokenOf, type Caller, type TestApp } from '../app.ts';
 import { waitFor } from '../helpers.ts';
+import { makeZip } from '../zip.ts';
 
 let app: TestApp;
 let operator: Caller & { id: number; token: string };
@@ -135,12 +136,24 @@ describe('files', () => {
         await manager('DELETE', `/servers/smp/files?${query}`),
         await manager('PUT', '/servers/smp/files/text', { path: file, content: 'x', version: null }),
         await manager('POST', `/servers/smp/files/upload?${query}&name=x.txt&overwrite=false`, Buffer.from('x')),
+        await manager('GET', `/servers/smp/files/download-zip?${query}`),
+        await manager('POST', '/servers/smp/files/new', { path: file, name: 'x.txt', kind: 'file' }),
+        await manager('POST', '/servers/smp/files/rename', { path: file, name: 'x.txt' }),
+        await manager('POST', '/servers/smp/files/move', { paths: [file], to: '' }),
+        await manager('POST', '/servers/smp/files/move', { paths: ['server.properties'], to: file }),
+        await manager('POST', '/servers/smp/files/copy', { paths: [file], to: '' }),
+        await manager('POST', '/servers/smp/files/zip', { paths: [file], folder: '', name: 'x.zip' }),
+        await manager('POST', '/servers/smp/files/zip', { paths: ['server.properties'], folder: file, name: 'x.zip' }),
+        await manager('POST', '/servers/smp/files/unpack', { path: `${file}/x.zip`, folder: null }),
       ];
       for (const answer of answers) expect([400, 404], `${file}: ${JSON.stringify(answer.body)}`).toContain(answer.status);
     }
     for (const name of ['../x', '..', 'a/b', 'a\\b']) {
       const answer = await manager('POST', `/servers/smp/files/upload?path=&name=${encodeURIComponent(name)}&overwrite=true`, Buffer.from('x'));
       expect(answer.status, name).toBe(400);
+      expect((await manager('POST', '/servers/smp/files/new', { path: '', name, kind: 'folder' })).status, name).toBe(400);
+      expect((await manager('POST', '/servers/smp/files/rename', { path: 'server.properties', name })).status, name).toBe(400);
+      if (name !== '..') expect((await manager('POST', '/servers/smp/files/zip', { paths: ['server.properties'], name })).status, name).toBe(400);
     }
     expect(readFileSync(path.join(app.config.serversDir, 'other', 'eula.txt'), 'utf8')).toBe('eula=true');
   });
@@ -187,6 +200,74 @@ describe('files', () => {
     expect(file.headers['content-type']).toBe('application/octet-stream');
     expect(file.headers['content-disposition']).toMatch(/^attachment/);
     expect(file.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  describe('packing, copying and moving', () => {
+    const at = (...parts: string[]) => path.join(app.config.serversDir, 'smp', ...parts);
+    const read = (...parts: string[]) => readFileSync(at(...parts), 'utf8');
+    const post = (action: string, body: unknown) => manager('POST', `/servers/smp/files/${action}`, body);
+    const job = async (action: string, body: unknown) => {
+      const answer = await post(action, body);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      return app.job(answer.body.jobId);
+    };
+
+    test('a zip leaves links out, and unpacking replaces files only when told to', async () => {
+      mkdirSync(at('pack', 'deep', 'empty'), { recursive: true });
+      writeFileSync(at('pack', 'a.txt'), 'one');
+      writeFileSync(at('pack', 'deep', 'č.txt'), 'two');
+      symlinkSync(path.join(app.config.serversDir, 'other'), at('pack', 'link'), 'junction');
+      expect(await job('zip', { paths: ['pack'], folder: '', name: 'saved' })).toMatchObject({ status: 'done', error: null });
+      expect((await post('zip', { paths: ['pack'], folder: '', name: 'saved.zip' })).body.error.code).toBe('file-exists');
+
+      expect(await job('unpack', { path: 'saved.zip', folder: 'fresh' })).toMatchObject({ status: 'done' });
+      expect(read('fresh', 'pack', 'deep', 'č.txt')).toBe('two');
+      expect(existsSync(at('fresh', 'pack', 'deep', 'empty'))).toBe(true);
+      expect(existsSync(at('fresh', 'pack', 'link'))).toBe(false);
+
+      writeFileSync(at('pack', 'a.txt'), 'changed');
+      rmSync(at('pack', 'deep'), { recursive: true });
+      expect(await job('unpack', { path: 'saved.zip', folder: null })).toMatchObject({ status: 'failed', error: expect.stringContaining('pack/a.txt already exists') });
+      expect(existsSync(at('pack', 'deep'))).toBe(false);
+      expect(await job('unpack', { path: 'saved.zip', folder: null, overwrite: true })).toMatchObject({ status: 'done' });
+      expect([read('pack', 'a.txt'), read('pack', 'deep', 'č.txt')]).toEqual(['one', 'two']);
+
+      const zip = await manager('GET', '/servers/smp/files/download-zip?path=pack');
+      expect(zip.headers['content-disposition']).toContain('pack.zip');
+      writeFileSync(at('sent.zip'), zip.raw);
+      expect(await job('unpack', { path: 'sent.zip', folder: 'sent' })).toMatchObject({ status: 'done' });
+      expect(read('sent', 'pack', 'a.txt')).toBe('one');
+      expect(readdirSync(app.config.serversDir).filter((name) => name.startsWith('.files-'))).toEqual([]);
+    });
+
+    test('an archive cannot write through a link or outside', async () => {
+      const other = path.join(app.config.serversDir, 'other');
+      symlinkSync(other, at('way-out'), 'junction');
+      writeFileSync(at('evil.zip'), makeZip([{ name: 'way-out/eula.txt', content: 'stolen' }]));
+      writeFileSync(at('worse.zip'), makeZip([{ name: '../other/eula.txt', content: 'stolen' }]));
+      for (const name of ['evil.zip', 'worse.zip']) {
+        expect(await job('unpack', { path: name, folder: null, overwrite: true })).toMatchObject({ status: 'failed' });
+      }
+      expect(readFileSync(path.join(other, 'eula.txt'), 'utf8')).toBe('eula=true');
+    });
+
+    test('copying, moving and renaming never replace anything', async () => {
+      mkdirSync(at('from', 'sub'), { recursive: true });
+      mkdirSync(at('to'));
+      writeFileSync(at('from', 'x.txt'), 'x');
+      writeFileSync(at('to', 'x.txt'), 'other');
+      expect((await post('move', { paths: ['from/sub', 'from/x.txt'], to: 'to' })).body.error.code).toBe('file-exists');
+      expect(existsSync(at('from', 'sub'))).toBe(true);
+      expect((await post('copy', { paths: ['from/x.txt'], to: 'to' })).status).toBe(409);
+      expect((await post('move', { paths: ['from'], to: 'from/sub' })).status).toBe(400);
+      expect((await post('copy', { paths: ['from'], to: 'from/sub' })).status).toBe(400);
+      expect((await post('rename', { path: 'from/x.txt', name: 'sub' })).status).toBe(409);
+      expect(await job('copy', { paths: ['from/x.txt'], to: 'from' })).toMatchObject({ status: 'done' });
+      expect(read('from', 'x copy.txt')).toBe('x');
+      expect((await post('move', { paths: ['from/x copy.txt', 'from/sub'], to: 'to' })).status).toBe(200);
+      expect((await post('rename', { path: 'to/x copy.txt', name: 'y.txt' })).status).toBe(200);
+      expect([read('to', 'x.txt'), read('to', 'y.txt')]).toEqual(['other', 'x']);
+    });
   });
 });
 

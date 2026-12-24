@@ -17,6 +17,7 @@ import { ConsoleTab } from './server/Console.tsx';
 import { PlayersTab } from './server/Players.tsx';
 
 const BackupsTab = lazy(() => import('./server/Backups.tsx'));
+const FilesTab = lazy(() => import('./server/Files.tsx'));
 const ResourcesTab = lazy(() => import('./server/Resources.tsx'));
 const ModsTab = lazy(() => import('./server/Mods.tsx'));
 const SchedulesTab = lazy(() => import('./server/Schedules.tsx'));
@@ -27,6 +28,7 @@ const TABS = [
   { id: 'players', label: 'Players', Page: PlayersTab, manager: false },
   { id: 'resources', label: 'Resources', Page: ResourcesTab, manager: false },
   { id: 'mods', label: 'Mods', Page: ModsTab, manager: true },
+  { id: 'files', label: 'Files', Page: FilesTab, manager: true },
   { id: 'backups', label: 'Backups', Page: BackupsTab, manager: true },
   { id: 'schedules', label: 'Schedules', Page: SchedulesTab, manager: true },
   { id: 'settings', label: 'Settings', Page: SettingsTab, manager: true },

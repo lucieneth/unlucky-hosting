@@ -160,6 +160,16 @@ The **Mods** or **Plugins** tab recognizes files from Modrinth, for Paper and Pu
 
 New servers look for updates every day at 5:00 and only say how many there are. Nothing is installed by itself. **Update all** keeps the old files, and **Undo update** brings them back.
 
+## Files
+
+Managers and admins see the **Files** tab on every server. It creates, edits, uploads, renames, moves, copies and deletes files in the folder of that server.
+
+- **Archives:** pack anything into a ZIP, or unpack a `.zip`, `.tar.gz` or `.tgz`. Unpacking never replaces existing files unless you tick it. A folder downloads as a ZIP.
+- **Editor:** opens text files up to 2 MB and shows mistakes in JSON. It warns you when the file changed on the disk in the meantime.
+- **Whole folders:** pack them into a ZIP first, upload it and unpack it here.
+
+Deleted files do not go to a trash. Only a backup can bring them back.
+
 ## Backups
 
 Backups are made with [restic](https://restic.readthedocs.io/) into one repository in `/mnt/HDDs/apps/unlucky-hosting-backups`. It has no password, so losing the database of the application never means losing the backups. Anyone who can read that folder can read the worlds.

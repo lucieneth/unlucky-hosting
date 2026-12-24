@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { constants, createWriteStream } from 'node:fs';
-import { lstat, open, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FileContent, FileEntry, FileList } from '../shared/api.ts';
 import { ApiError, badRequest, conflict, notFound } from './errors.ts';
-import { exists, isMissing, NO_FOLLOW, resolveInside, writeFileAtomic } from './fs-utils.ts';
+import { exists, isInside, isMissing, NO_FOLLOW, resolveInside, writeFileAtomic } from './fs-utils.ts';
 
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
@@ -15,7 +15,7 @@ const NOT_TEXT = 'This file is not text. Download it instead.';
 const BINARY = /\.(?:jar|zip|gz|tgz|xz|7z|rar|png|jpe?g|gif|webp|ico|mca|mcr|dat|dat_old|dat_mcr|nbt|schem|schematic|litematic|db|sqlite|lock|class|so|dll|exe|ogg|mp3|wav|bin|tmp)$/i;
 
 const versionOf = (content: Buffer) => createHash('sha256').update(content).digest('hex');
-const clean = (relative: string) => relative.split('/').filter((part) => part !== '' && part !== '.').join('/');
+export const clean = (relative: string) => relative.split('/').filter((part) => part !== '' && part !== '.').join('/');
 
 /** Files of one server. Every path goes through resolveInside. */
 export async function listFiles(root: string, relative: string): Promise<FileList> {
@@ -113,10 +113,77 @@ export async function saveText(root: string, relative: string, content: string, 
   return versionOf(data);
 }
 
-export async function uploadFile(root: string, folder: string, name: string, overwrite: boolean, content: Readable): Promise<string> {
-  if (/[/\\]/.test(name) || name === '.' || name === '..' || /\p{Cc}/u.test(name)) throw badRequest('That file name cannot be used.');
-  const dir = await resolveInside(root, folder);
+function checkName(name: string): void {
+  if (/[/\\]/.test(name) || name === '.' || name === '..' || name.trim() === '' || /\p{Cc}/u.test(name)) throw badRequest('That name cannot be used.');
+}
+
+export const taken = (name: string) => conflict(`${name} already exists here. Choose another name.`, 'file-exists');
+
+export async function resolveFolder(root: string, relative: string): Promise<string> {
+  const dir = await resolveInside(root, relative);
   if (!(await lstat(dir).catch(() => null))?.isDirectory()) throw notFound('That folder does not exist any more.');
+  return dir;
+}
+
+/** Where a new file or folder goes. Refuses a name that is taken. */
+export async function newPath(root: string, folder: string, name: string): Promise<{ relative: string; target: string }> {
+  checkName(name);
+  const dir = await resolveFolder(root, folder);
+  const relative = clean(`${folder}/${name}`);
+  // Checked by itself first, because a link to nowhere would be refused as a path.
+  if (await exists(path.join(dir, name))) throw taken(name);
+  return { relative, target: await resolveInside(root, relative) };
+}
+
+/** Something to delete, rename or move. Only the folder above it is followed, so a link stands for itself and never for its target. */
+export async function entryAt(root: string, relative: string): Promise<{ relative: string; name: string; target: string }> {
+  const wanted = clean(relative);
+  if (wanted === '') throw badRequest('The server folder itself cannot be changed here.');
+  const parent = await resolveInside(root, path.posix.dirname(wanted) === '.' ? '' : path.posix.dirname(wanted));
+  await resolveInside(root, wanted).catch((error: unknown) => {
+    if (!(error instanceof ApiError)) throw error;
+  });
+  const name = path.posix.basename(wanted);
+  if (name === '..' || name.includes('\\')) throw badRequest('That path is outside the server folder.', 'outside');
+  const target = path.join(parent, name);
+  if (!(await exists(target))) throw notFound(`${name} does not exist any more.`);
+  return { relative: wanted, name, target };
+}
+
+export async function createEntry(root: string, folder: string, name: string, kind: 'file' | 'folder'): Promise<string> {
+  const { relative, target } = await newPath(root, folder, name);
+  if (kind === 'folder') await mkdir(target);
+  else await writeFile(target, '', { flag: 'wx' });
+  return relative;
+}
+
+export async function renameEntry(root: string, relative: string, name: string): Promise<{ from: string; to: string }> {
+  const entry = await entryAt(root, relative);
+  const folder = path.posix.dirname(entry.relative);
+  const { relative: to, target } = await newPath(root, folder === '.' ? '' : folder, name);
+  await rename(entry.target, target);
+  return { from: entry.relative, to };
+}
+
+/** Checks everything before the first file moves, so a taken name does not leave half of them behind. */
+export async function moveEntries(root: string, paths: string[], folder: string): Promise<string[]> {
+  const dir = await resolveFolder(root, folder);
+  const names = new Set<string>();
+  const moves: { from: string; to: string; relative: string }[] = [];
+  for (const relative of paths) {
+    const entry = await entryAt(root, relative);
+    if (isInside(entry.target, dir)) throw badRequest(`${entry.name} cannot be moved into itself.`);
+    if (names.has(entry.name)) throw taken(entry.name);
+    names.add(entry.name);
+    moves.push({ from: entry.target, to: (await newPath(root, folder, entry.name)).target, relative: entry.relative });
+  }
+  for (const { from, to } of moves) await rename(from, to);
+  return moves.map((move) => move.relative);
+}
+
+export async function uploadFile(root: string, folder: string, name: string, overwrite: boolean, content: Readable): Promise<string> {
+  checkName(name);
+  const dir = await resolveFolder(root, folder);
   const relative = clean(`${folder}/${name}`);
   const target = await resolveInside(root, relative);
   const existing = await lstat(target).catch(() => null);
@@ -144,17 +211,7 @@ export async function uploadFile(root: string, folder: string, name: string, ove
 }
 
 export async function deleteFile(root: string, relative: string): Promise<string> {
-  const wanted = clean(relative);
-  if (wanted === '') throw badRequest('The server folder can only be deleted together with the server.');
-  // Only the folder above is followed, so deleting a link removes the link and never what it points to.
-  const parent = await resolveInside(root, path.posix.dirname(wanted) === '.' ? '' : path.posix.dirname(wanted));
-  await resolveInside(root, wanted).catch((error: unknown) => {
-    if (!(error instanceof ApiError)) throw error;
-  });
-  const name = path.posix.basename(wanted);
-  if (name === '..' || name.includes('\\')) throw badRequest('That path is outside the server folder.', 'outside');
-  const target = path.join(parent, name);
-  if (!(await exists(target))) throw notFound('That file does not exist any more.');
-  await rm(target, { recursive: true });
-  return wanted;
+  const entry = await entryAt(root, relative);
+  await rm(entry.target, { recursive: true });
+  return entry.relative;
 }

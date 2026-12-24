@@ -16,6 +16,7 @@ import { Backups } from './backups.ts';
 import { KeyValue, openDb } from './db.ts';
 import { Dns } from './dns.ts';
 import { notFound } from './errors.ts';
+import { removeFileStaging } from './file-jobs.ts';
 import { Hangar } from './hangar.ts';
 import { Api, toApiError } from './http.ts';
 import { Importer } from './importer.ts';
@@ -205,6 +206,7 @@ export async function createApp(config: AppConfig, options: AppOptions = {}): Pr
     await services.restores.cleanUp(interrupted);
     await services.mods.cleanUp(interrupted);
     await services.newServers.cleanUp(interrupted);
+    await removeFileStaging(services.store.serversDir);
   };
   let closing: Promise<void> | null = null;
   return {

@@ -354,6 +354,18 @@ export const UploadQuery = z.object({
   name: z.string().min(1).max(255),
   overwrite: z.enum(['true', 'false']).default('false'),
 });
+const filePath = z.string().max(4096);
+const fileName = z.string().min(1).max(200);
+const filePaths = z.array(filePath.min(1)).min(1).max(1000);
+export const NewFileBody = z.object({ path: filePath.default('').describe('The folder it goes to'), name: fileName, kind: z.enum(['file', 'folder']) });
+export const RenameFileBody = z.object({ path: filePath.min(1), name: fileName });
+export const MoveFilesBody = z.object({ paths: filePaths, to: filePath.describe('A folder, empty for the server folder') });
+export const ZipFilesBody = z.object({ paths: filePaths, folder: filePath.default('').describe('Where the ZIP is saved'), name: fileName });
+export const UnpackFileBody = z.object({
+  path: filePath.min(1),
+  folder: fileName.nullable().describe('Name of a new folder next to the archive, or null to unpack right next to it'),
+  overwrite: z.boolean().default(false),
+});
 
 // Backups
 
