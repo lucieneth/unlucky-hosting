@@ -167,7 +167,7 @@ function DeletedServers() {
 function Folders({ onPick }: { onPick: (folder: string) => void }) {
   const { data, error, reload } = useLoad<ImportFolder[]>('/import', 10_000);
   return (
-    <Section title="Import existing folder" hint="Copy the folder of your server to the servers folder on the NAS. It shows up here.">
+    <Section title="Folders" hint="Copy the folder of your server to the servers folder on the NAS. It shows up here.">
       {!data ? (
         <LoadState error={error} reload={reload} />
       ) : data.length === 0 ? (
@@ -192,12 +192,12 @@ function Folders({ onPick }: { onPick: (folder: string) => void }) {
 }
 
 export default function ImportPage() {
-  useTitle('New server');
+  useTitle('Import a server');
   const [query, setQuery] = useSearchParams();
   const folder = query.get('folder');
   return (
     <>
-      <PageTitle>New server</PageTitle>
+      <PageTitle>Import a server</PageTitle>
       {folder ? (
         <ImportOne key={folder} folder={folder} onBack={() => setQuery({})} />
       ) : (

@@ -1,6 +1,6 @@
 import { CircleArrowUp, MemoryStick, Plus, Server as ServerSymbol, TriangleAlert, Users } from 'lucide-react';
 import { Link } from 'react-router';
-import type { Server, SystemInfo } from '../../shared/api.ts';
+import type { Job, Server, SystemInfo } from '../../shared/api.ts';
 import { ServerActions } from '../components/ServerActions.tsx';
 import { ServerIcon } from '../components/ServerIcon.tsx';
 import { StateLabel } from '../components/state.tsx';
@@ -63,10 +63,24 @@ function ServerCard({ server }: { server: Server }) {
   );
 }
 
+/** A server that is being installed is not in the list yet. */
+function InstallCard({ job }: { job: Job }) {
+  return (
+    <Card className="flex flex-col gap-3 border-dashed p-4">
+      <h2 className="font-title text-lg break-words">{job.title}</h2>
+      <div className="flex flex-col gap-1.5 text-sm text-muted">
+        {job.message || 'Getting ready…'}
+        <Progress value={job.progress} label={job.title} />
+      </div>
+    </Card>
+  );
+}
+
 export function HomePage() {
   useTitle('Servers');
   const me = useMe();
-  const { servers } = useLive();
+  const { servers, jobs } = useLive();
+  const installing = [...jobs.values()].filter((job) => job.kind === 'install' && job.status === 'running');
   const system = useLoad<SystemInfo>('/system', 15_000).data;
   const newServer = me.isAdmin && (
     <ButtonLink to="/new" look="main" icon={Plus}>
@@ -91,7 +105,7 @@ export function HomePage() {
       </PageTitle>
       {!servers ? (
         <Loading />
-      ) : servers.length === 0 ? (
+      ) : servers.length === 0 && installing.length === 0 ? (
         <Empty icon={ServerSymbol} title="No servers yet">
           {me.isAdmin ? newServer : <p className="text-muted">Ask an admin to give you access to a server.</p>}
         </Empty>
@@ -99,6 +113,9 @@ export function HomePage() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {servers.map((server) => (
             <ServerCard key={server.id} server={server} />
+          ))}
+          {installing.map((job) => (
+            <InstallCard key={job.id} job={job} />
           ))}
         </div>
       )}

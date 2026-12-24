@@ -9,6 +9,7 @@ import { NotFoundPage } from './pages/NotFound.tsx';
 import { ServerPage } from './pages/Server.tsx';
 import { InvitePage, LoginPage, SetupPage } from './pages/SignIn.tsx';
 
+const NewServerPage = lazy(() => import('./pages/NewServer.tsx'));
 const ImportPage = lazy(() => import('./pages/Import.tsx'));
 const UsersPage = lazy(() => import('./pages/Users.tsx'));
 const PortsPage = lazy(() => import('./pages/Ports.tsx'));
@@ -56,7 +57,8 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/servers/:id/:tab?/:sub?" element={<ServerPage />} />
           <Route path="/account" element={<AccountPage />} />
-          <Route path="/new" element={<AdminOnly><ImportPage /></AdminOnly>} />
+          <Route path="/new" element={<AdminOnly><NewServerPage /></AdminOnly>} />
+          <Route path="/new/import" element={<AdminOnly><ImportPage /></AdminOnly>} />
           <Route path="/settings/users" element={<AdminOnly><UsersPage /></AdminOnly>} />
           <Route path="/settings/ports" element={<AdminOnly><PortsPage /></AdminOnly>} />
           <Route path="/settings/history" element={<AdminOnly><HistoryPage /></AdminOnly>} />

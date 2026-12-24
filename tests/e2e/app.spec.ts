@@ -51,7 +51,7 @@ test('the first admin signs up with the code from the log', async ({ app }) => {
 test('an existing folder becomes a server', async ({ app }) => {
   app.folder('plimbus', { motd: '\\u00a7bPlimbus \\u00a77just friends' });
   app.folder('atm-10');
-  await page.goto('/new');
+  await page.goto('/new/import');
   await expect(page.getByText('atm-10')).toBeVisible();
   await look('new');
   await button('Import plimbus').click();
@@ -62,7 +62,7 @@ test('an existing folder becomes a server', async ({ app }) => {
   await expect(page).toHaveURL(/\/servers\/plimbus/);
   await state('Stopped');
 
-  await page.goto('/new?folder=atm-10');
+  await page.goto('/new/import?folder=atm-10');
   // The folder says the port of the first server, so another one is offered.
   await expect(page.getByLabel('Port', { exact: true })).toHaveValue(String(app.firstPort + 1));
   await button('Import').click();
@@ -204,7 +204,7 @@ test('a server stops, is deleted and comes back', async () => {
   await inDialog('Delete server').click();
   await expect(page).not.toHaveURL(/plimbus/, { timeout: 40_000 });
   await look('after-delete');
-  await page.goto('/new');
+  await page.goto('/new/import');
   await button(/^Restore Plimbus/).first().click();
   await inDialog('Restore folder').click();
   await expect(button('Import plimbus')).toBeVisible({ timeout: 40_000 });
