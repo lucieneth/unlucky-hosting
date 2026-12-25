@@ -1,11 +1,22 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { UNCHANGED } from '../../src/server/backups.ts';
-import { startTestApp, type TestApp } from '../app.ts';
+import { APP_TAG, UNCHANGED } from '../../src/server/backups.ts';
+import { PASSWORD, startTestApp, type TestApp } from '../app.ts';
 import { serverFiles } from '../server-files.ts';
 
 let test: TestApp;
 const { file, overview, run, write, read, backUp, restore, start } = serverFiles(() => test);
+
+/** An automatic backup with the cleaning up that starts right after the last waiting one. */
+const automatic = async (id: string) => {
+  const { backups, jobs } = test.app.services;
+  const result = await backups.scheduled(id);
+  await jobs.whenIdle(id);
+  const cleaning = jobs.active(null);
+  if (cleaning) await jobs.finished(cleaning.id);
+  return result;
+};
 
 beforeAll(async () => {
   test = await startTestApp();
@@ -101,7 +112,7 @@ describe('backup and restore', () => {
 
   it('does not wake the disk for a stopped server without changes', async () => {
     const { backups } = test.app.services;
-    await backups.scheduled('worlds');
+    await automatic('worlds');
     const { backups: before } = await overview('worlds');
     const away = `${test.config.backupsDir}-away`;
     renameSync(test.config.backupsDir, away);
@@ -118,16 +129,8 @@ describe('backup and restore', () => {
   });
 
   it('keeps only as many automatic backups as the server allows', async () => {
-    const { backups, jobs } = test.app.services;
     const id = 'worlds';
     const ofReason = async (reason: string) => (await overview(id)).backups.filter((item) => item.reason === reason).map((item) => item.id);
-    // Cleaning up starts right after the last waiting backup.
-    const automatic = async () => {
-      await backups.scheduled(id);
-      await jobs.whenIdle(id);
-      const cleaning = jobs.active(null);
-      if (cleaning) await jobs.finished(cleaning.id);
-    };
     expect((await overview(id)).keep).toBeNull();
     expect((await test.admin('PUT', `/servers/${id}/backups/limit`, { keep: 0 })).status).toBe(400);
     expect((await test.admin('PUT', `/servers/${id}/backups/limit`, { keep: 2 })).status).toBe(200);
@@ -137,7 +140,7 @@ describe('backup and restore', () => {
 
     for (const level of ['a', 'b']) {
       write(id, 'my [old] world/level.dat', `level ${level}`);
-      await automatic();
+      await automatic(id);
     }
     // The daily rule would have left one, because all of them are from today.
     const kept = await ofReason('schedule');
@@ -146,8 +149,59 @@ describe('backup and restore', () => {
 
     // A lower limit counts even when the server has not changed since.
     await test.admin('PUT', `/servers/${id}/backups/limit`, { keep: 1 });
-    await automatic();
+    await automatic(id);
     expect(await ofReason('schedule')).toEqual([kept[0]]);
+  }, 90_000);
+
+  it('backs up its own database without secrets, and a new installation can use it', async () => {
+    const { restic, kv } = test.app.services;
+    const copies = async () => (await restic.snapshots()).filter((snapshot) => snapshot.tags.includes(APP_TAG));
+    await automatic('worlds');
+    const before = (await copies()).length;
+    expect(await automatic('worlds')).toBe(UNCHANGED);
+    expect(await copies()).toHaveLength(before);
+
+    // A changed setting is enough, although no server has changed.
+    await test.person('Friend', [{ serverId: 'worlds', role: 'manager' }]);
+    const connection = { token: 'cf-very-secret-token', zoneId: 'z', zoneName: 'example.test', privateIp: null, tailscaleIp: null, defaultAddress: 'public', autoSince: null };
+    kv.set('dns', connection);
+    const original = restic.backup;
+    restic.backup = async () => {
+      throw new Error('The disk is on fire.');
+    };
+    try {
+      expect(await automatic('worlds')).toBe(UNCHANGED);
+    } finally {
+      restic.backup = original;
+    }
+    expect((await overview('worlds')).error).toContain('The disk is on fire.');
+    expect(await automatic('worlds')).toBe(UNCHANGED);
+    expect((await overview('worlds')).error).toBeNull();
+    // The live connection keeps its token.
+    expect(kv.get('dns')).toEqual(connection);
+    kv.set('dns', null);
+    expect(existsSync(path.join(test.config.dataDir, 'app-backup'))).toBe(false);
+
+    const newest = (await copies()).sort((a, b) => b.createdAt - a.createdAt)[0]!;
+    const fresh = await startTestApp();
+    try {
+      await fresh.app.close();
+      for (const name of readdirSync(fresh.config.dataDir)) if (name.startsWith('db.sqlite')) rmSync(path.join(fresh.config.dataDir, name));
+      const target = path.join(fresh.config.dataDir, 'restored');
+      await restic.restore(newest.id, '/', target, () => undefined);
+      expect(readdirSync(target)).toEqual(['db.sqlite']);
+      expect(readFileSync(path.join(target, 'db.sqlite')).includes(connection.token)).toBe(false);
+      renameSync(path.join(target, 'db.sqlite'), path.join(fresh.config.dataDir, 'db.sqlite'));
+      await fresh.startWeb();
+
+      const { db, kv: restored } = fresh.app.services;
+      for (const table of ['sessions', 'invites']) expect(db.prepare(`SELECT count(*) FROM ${table}`).pluck().get(), table).toBe(0);
+      expect(restored.get('dns')).toEqual({ ...connection, token: '' });
+      expect((await fresh.guest('POST', '/login', { name: 'Friend', password: PASSWORD })).status).toBe(200);
+      expect(db.prepare("SELECT role FROM grants JOIN users ON users.id = user_id WHERE users.name = 'Friend'").pluck().all()).toEqual(['manager']);
+    } finally {
+      await fresh.close();
+    }
   }, 90_000);
 
   it('can rebuild the list from the repository alone', async () => {

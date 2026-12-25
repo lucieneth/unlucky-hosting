@@ -48,6 +48,8 @@ export interface TestApp {
   useRestic(): Promise<void>;
   console(id: string): Promise<string>;
   restartWeb(): Promise<void>;
+  /** After the test closed the application itself. */
+  startWeb(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -150,9 +152,12 @@ export async function startTestApp(options: { appDir?: string; release?: string;
     }
   };
   test.console = async (id) => (await test.app.services.supervisor.consoleLines(id)).map((line) => line.text).join('\n');
+  test.startWeb = async () => {
+    test.app = await start();
+  };
   test.restartWeb = async () => {
     await test.app.close();
-    test.app = await start();
+    await test.startWeb();
   };
   test.close = async () => {
     await test.app.close();

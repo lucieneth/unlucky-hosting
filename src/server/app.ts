@@ -109,7 +109,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
   const kv = new KeyValue(db);
   const audit = new Audit(db);
   const restic = new Restic(config.dataDir, config.backupsDir);
-  const backups = new Backups({ db, kv, jobs, store, servers, restic, backupsDir: config.backupsDir, log });
+  const backups = new Backups({ db, kv, jobs, store, servers, restic, dataDir: config.dataDir, dbFile: DB_FILE, backupsDir: config.backupsDir, log });
   const restores = new Restores({ store, servers, jobs, backups, restic, supervisor, log });
   const mods = new Mods({
     db,

@@ -3,6 +3,7 @@ import { access, constants, readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { Backup, BackupOverview, BackupReason, BackupStorage, DeletedServerBackup } from '../shared/api.ts';
 import { BackupReason as Reasons } from '../shared/api.ts';
+import { settingsFingerprint, withDatabaseCopy } from './app-backup.ts';
 import type { Db, KeyValue } from './db.ts';
 import { ApiError, conflict, errorMessage, notFound } from './errors.ts';
 import { exists } from './fs-utils.ts';
@@ -19,11 +20,19 @@ const START_LIMIT_MS = 10 * 60_000;
 export const NOT_BACKED_UP = ['logs', 'crash-reports', 'cache'];
 const USUAL_RULES = ['--keep-daily', '7', '--keep-weekly', '4'];
 const BEFORE_RESTORE_RULES = ['--keep-within', '30d'];
+/** Marks backups of the application itself. They have no server, so they are in no list of backups. */
+export const APP_TAG = 'app:database';
 const WAKING_UP = 'Waking up the backup disk…';
 export const UNCHANGED = 'No changes since last backup';
 
 interface StoredCheck {
   at: number;
+  error: string | null;
+}
+
+interface StoredAppBackup {
+  /** Of the last backup that worked. */
+  fingerprint: string | null;
   error: string | null;
 }
 
@@ -36,6 +45,9 @@ interface Options {
   store: ServerStore;
   servers: Servers;
   restic: Restic;
+  dataDir: string;
+  /** The name of the database inside the data folder. */
+  dbFile: string;
   backupsDir: string;
   log: (message: string) => void;
 }
@@ -66,7 +78,7 @@ export class Backups {
       lastSuccessAt: record.lastBackupAt,
       lastCheckedAt: record.backupCheckedAt,
       unchanged: record.backupUnchanged,
-      error: record.backupError ?? check?.error ?? null,
+      error: record.backupError ?? this.appBackup().error ?? check?.error ?? null,
       backups: this.rows('WHERE server_id = ?', serverId),
     };
   }
@@ -170,11 +182,42 @@ export class Backups {
       }
     } finally {
       this.scheduledWaiting -= 1;
-      if (this.scheduledWaiting === 0 && (this.maintenanceNeeded || this.options.kv.get<boolean>('backupLimitChanged'))) {
+      if (this.scheduledWaiting === 0 && this.needsMaintenance()) {
         this.maintenanceNeeded = false;
         void this.maintain();
       }
     }
+  }
+
+  /** Also after a changed setting, otherwise it would wait until some server changes too. */
+  private needsMaintenance(): boolean {
+    const { db, kv } = this.options;
+    return this.maintenanceNeeded || kv.get<boolean>('backupLimitChanged') === true || this.appBackup().fingerprint !== settingsFingerprint(db);
+  }
+
+  private appBackup(): StoredAppBackup {
+    return this.options.kv.get<StoredAppBackup>('appBackup') ?? { fingerprint: null, error: null };
+  }
+
+  /** Accounts, permissions, schedules, ports and settings of servers. A failure does not stop the cleanup, which may free the space it needs. */
+  private async backUpApp(job: JobHandle): Promise<void> {
+    const { db, restic, dataDir, dbFile } = this.options;
+    job.update('Backing up the settings of the application…');
+    try {
+      const fingerprint = settingsFingerprint(db);
+      const folder = path.join(dataDir, 'app-backup');
+      await withDatabaseCopy(db, folder, dbFile, () => restic.backup(folder, [APP_TAG], [], () => undefined));
+      this.options.kv.set('appBackup', { fingerprint, error: null } satisfies StoredAppBackup);
+    } catch (error) {
+      this.appBackupFailed(error);
+    }
+  }
+
+  private appBackupFailed(error: unknown): void {
+    const { kv, log } = this.options;
+    const message = `The settings of the application could not be backed up. ${errorMessage(error)}`;
+    kv.set('appBackup', { ...this.appBackup(), error: message } satisfies StoredAppBackup);
+    log(message);
   }
 
   /** Call only inside `exclusive`. Returns how much new data was stored. */
@@ -292,7 +335,13 @@ export class Backups {
     try {
       const job = jobs.start({ serverId: null, kind: 'backup-maintenance', title: 'Cleaning up old backups' }, (handle) =>
         this.exclusive(handle, async () => {
-          await this.openRepository(handle);
+          try {
+            await this.openRepository(handle);
+          } catch (error) {
+            this.appBackupFailed(error);
+            throw error;
+          }
+          await this.backUpApp(handle);
           handle.update('Removing old backups…');
           kv.set('backupLimitChanged', false);
           for (const serverId of db.prepare('SELECT DISTINCT server_id FROM backups').pluck().all() as string[]) {
@@ -300,6 +349,7 @@ export class Backups {
             await restic.forgetByRules([`server:${serverId}`, 'reason:schedule'], keep === null ? USUAL_RULES : ['--keep-last', String(keep)]);
             await restic.forgetByRules([`server:${serverId}`, 'reason:before-restore'], BEFORE_RESTORE_RULES);
           }
+          await restic.forgetByRules([APP_TAG], USUAL_RULES);
           await restic.prune();
           const check = kv.get<StoredCheck>('backupCheck');
           if (check === null || check.error !== null || Date.now() - check.at > CHECK_EVERY_MS) {
