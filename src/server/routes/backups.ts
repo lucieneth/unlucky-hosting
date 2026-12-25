@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BackupOverview, CreateBackupBody, DeletedServerBackup, DeleteServerBody, Empty, JobStarted, RestoreBody, Schedule, ScheduleBody } from '../../shared/api.ts';
+import { BackupLimitBody, BackupOverview, CreateBackupBody, DeletedServerBackup, DeleteServerBody, Empty, JobStarted, RestoreBody, Schedule, ScheduleBody } from '../../shared/api.ts';
 import { formatDateIn } from '../../shared/dates.ts';
 import { badRequest, notFound } from '../errors.ts';
 import type { Api } from '../http.ts';
@@ -11,6 +11,15 @@ export function backupRoutes(api: Api, services: Services): void {
   // Everything shown here comes from the database, so the backup disks can keep sleeping.
   api.route({ method: 'GET', path: '/servers/:id/backups', access: 'manager', summary: 'Backups of a server', response: BackupOverview }, (ctx) =>
     backups.overview(ctx.serverId),
+  );
+  api.route(
+    { method: 'PUT', path: '/servers/:id/backups/limit', access: 'manager', summary: 'Set how many automatic backups are kept', body: BackupLimitBody, response: Empty },
+    (ctx) => {
+      const { keep } = ctx.body;
+      backups.setKeep(ctx.serverId, keep);
+      record(services, ctx.user, ctx.serverId, 'backup.limit', keep === null ? 'Set automatic backups to keep 7 daily and 4 weekly' : `Set automatic backups to keep the newest ${keep}`);
+      return {};
+    },
   );
   api.route(
     { method: 'POST', path: '/servers/:id/backups', access: 'manager', summary: 'Back up now', body: CreateBackupBody, response: JobStarted },

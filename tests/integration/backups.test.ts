@@ -117,6 +117,39 @@ describe('backup and restore', () => {
     }
   });
 
+  it('keeps only as many automatic backups as the server allows', async () => {
+    const { backups, jobs } = test.app.services;
+    const id = 'worlds';
+    const ofReason = async (reason: string) => (await overview(id)).backups.filter((item) => item.reason === reason).map((item) => item.id);
+    // Cleaning up starts right after the last waiting backup.
+    const automatic = async () => {
+      await backups.scheduled(id);
+      await jobs.whenIdle(id);
+      const cleaning = jobs.active(null);
+      if (cleaning) await jobs.finished(cleaning.id);
+    };
+    expect((await overview(id)).keep).toBeNull();
+    expect((await test.admin('PUT', `/servers/${id}/backups/limit`, { keep: 0 })).status).toBe(400);
+    expect((await test.admin('PUT', `/servers/${id}/backups/limit`, { keep: 2 })).status).toBe(200);
+    expect((await overview(id)).keep).toBe(2);
+    const manual = await ofReason('manual');
+    expect(await ofReason('schedule')).toHaveLength(1);
+
+    for (const level of ['a', 'b']) {
+      write(id, 'my [old] world/level.dat', `level ${level}`);
+      await automatic();
+    }
+    // The daily rule would have left one, because all of them are from today.
+    const kept = await ofReason('schedule');
+    expect(kept).toHaveLength(2);
+    expect(await ofReason('manual')).toEqual(manual);
+
+    // A lower limit counts even when the server has not changed since.
+    await test.admin('PUT', `/servers/${id}/backups/limit`, { keep: 1 });
+    await automatic();
+    expect(await ofReason('schedule')).toEqual([kept[0]]);
+  }, 90_000);
+
   it('can rebuild the list from the repository alone', async () => {
     const { backups, db } = test.app.services;
     const before = await overview('alpha');
@@ -150,6 +183,7 @@ describe('backup and restore', () => {
     for (const [method, url, body] of [
       ['GET', '/servers/alpha/backups', undefined],
       ['POST', '/servers/alpha/backups', { note: '' }],
+      ['PUT', '/servers/alpha/backups/limit', { keep: 1 }],
       ['POST', `/servers/alpha/backups/${backup}/restore`, { scope: 'server' }],
       ['DELETE', '/servers/alpha', { confirmName: 'alpha' }],
       ['GET', '/servers/alpha/schedules', undefined],

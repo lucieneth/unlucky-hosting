@@ -17,7 +17,7 @@ const SAVE_LIMIT_MS = 5 * 60_000;
 const START_LIMIT_MS = 10 * 60_000;
 /** Not needed to run the server again. They also stay as they are during a restore. */
 export const NOT_BACKED_UP = ['logs', 'crash-reports', 'cache'];
-const SCHEDULED_RULES = ['--keep-daily', '7', '--keep-weekly', '4'];
+const USUAL_RULES = ['--keep-daily', '7', '--keep-weekly', '4'];
 const BEFORE_RESTORE_RULES = ['--keep-within', '30d'];
 const WAKING_UP = 'Waking up the backup disk…';
 export const UNCHANGED = 'No changes since last backup';
@@ -62,6 +62,7 @@ export class Backups {
     const check = this.options.kv.get<StoredCheck>('backupCheck');
     return {
       storage: this.options.kv.get<BackupStorage>('backupStorage') ?? { repositoryBytes: null, freeBytes: null, measuredAt: null },
+      keep: record.backupKeep,
       lastSuccessAt: record.lastBackupAt,
       lastCheckedAt: record.backupCheckedAt,
       unchanged: record.backupUnchanged,
@@ -101,6 +102,15 @@ export class Backups {
          FROM backups ${where} ORDER BY created_at DESC`,
       )
       .all(...values) as Backup[];
+  }
+
+  /** The disk is not woken up for this. Extra backups are removed after the next automatic backup. */
+  setKeep(serverId: string, keep: number | null): void {
+    const { store, kv } = this.options;
+    if (store.get(serverId).backupKeep === keep) return;
+    store.update(serverId, { backupKeep: keep });
+    // Remembered over a restart, because a server without changes would not ask for the cleanup again.
+    kv.set('backupLimitChanged', true);
   }
 
   // Making backups
@@ -160,7 +170,7 @@ export class Backups {
       }
     } finally {
       this.scheduledWaiting -= 1;
-      if (this.scheduledWaiting === 0 && this.maintenanceNeeded) {
+      if (this.scheduledWaiting === 0 && (this.maintenanceNeeded || this.options.kv.get<boolean>('backupLimitChanged'))) {
         this.maintenanceNeeded = false;
         void this.maintain();
       }
@@ -278,14 +288,16 @@ export class Backups {
   // After the backups, while the disk is awake
 
   private async maintain(): Promise<void> {
-    const { jobs, log, restic, kv, db } = this.options;
+    const { jobs, log, restic, kv, db, store } = this.options;
     try {
       const job = jobs.start({ serverId: null, kind: 'backup-maintenance', title: 'Cleaning up old backups' }, (handle) =>
         this.exclusive(handle, async () => {
           await this.openRepository(handle);
           handle.update('Removing old backups…');
+          kv.set('backupLimitChanged', false);
           for (const serverId of db.prepare('SELECT DISTINCT server_id FROM backups').pluck().all() as string[]) {
-            await restic.forgetByRules([`server:${serverId}`, 'reason:schedule'], SCHEDULED_RULES);
+            const keep = store.find(serverId)?.backupKeep ?? null;
+            await restic.forgetByRules([`server:${serverId}`, 'reason:schedule'], keep === null ? USUAL_RULES : ['--keep-last', String(keep)]);
             await restic.forgetByRules([`server:${serverId}`, 'reason:before-restore'], BEFORE_RESTORE_RULES);
           }
           await restic.prune();

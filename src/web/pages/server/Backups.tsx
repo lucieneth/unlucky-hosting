@@ -7,6 +7,7 @@ import { api, serverPath } from '../../lib/api.ts';
 import { formatBytes, formatDate, plural } from '../../lib/format.ts';
 import { useLoad } from '../../lib/hooks.ts';
 import { useJobEnd } from '../../lib/live.ts';
+import { ScheduleList } from './Schedules.tsx';
 
 const REASONS: Record<Backup['reason'], string> = {
   schedule: 'Scheduled',
@@ -43,6 +44,37 @@ function BackupDialog({ server, onClose }: { server: Server; onClose: () => void
   );
 }
 
+function LimitDialog({ server, keep, onDone, onClose }: { server: Server; keep: number | null; onDone: () => Promise<void>; onClose: () => void }) {
+  const [kind, setKind] = useState<'usual' | 'newest'>(keep === null ? 'usual' : 'newest');
+  const [count, setCount] = useState(String(keep ?? 10));
+  return (
+    <ConfirmDialog
+      title="How many backups to keep"
+      confirm="Save"
+      onConfirm={async () => {
+        await api.put(serverPath(server.id, '/backups/limit'), { keep: kind === 'usual' ? null : Number(count) });
+        await onDone();
+      }}
+      onClose={onClose}
+    >
+      <div className="flex flex-col gap-4 text-ink">
+        <Field label="Keep">
+          {(props) => (
+            <Select {...props} value={kind} onChange={(event) => setKind(event.target.value as 'usual' | 'newest')}>
+              <option value="usual">7 daily and 4 weekly</option>
+              <option value="newest">Only the newest</option>
+            </Select>
+          )}
+        </Field>
+        {kind === 'newest' && (
+          <Field label="Number of backups">{(props) => <TextInput {...props} type="number" min={1} max={500} required value={count} onChange={(event) => setCount(event.target.value)} />}</Field>
+        )}
+      </div>
+      <p>Older automatic backups are deleted for good after the next automatic backup. Manual backups always stay.</p>
+    </ConfirmDialog>
+  );
+}
+
 function RestoreDialog({ server, backup, onClose }: { server: Server; backup: Backup; onClose: () => void }) {
   const [scope, setScope] = useState<'world' | 'server'>('world');
   const isOn = server.processState !== 'stopped' && server.processState !== 'crashed';
@@ -73,7 +105,7 @@ function RestoreDialog({ server, backup, onClose }: { server: Server; backup: Ba
 
 export default function BackupsTab({ server }: { server: Server }) {
   const { data, error, reload } = useLoad<BackupOverview>(serverPath(server.id, '/backups'));
-  const [dialog, setDialog] = useState<'new' | Backup | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'limit' | Backup | null>(null);
   useJobEnd(server.id, () => void reload());
 
   if (!data) return <LoadState error={error} reload={reload} />;
@@ -87,9 +119,26 @@ export default function BackupsTab({ server }: { server: Server }) {
         <Fact label="All backups of all servers">{storage.repositoryBytes === null ? 'Not known yet' : formatBytes(storage.repositoryBytes)}</Fact>
         <Fact label="Free on the backup disk">{storage.freeBytes === null ? 'Not known yet' : formatBytes(storage.freeBytes)}</Fact>
       </dl>
+      <ScheduleList
+        server={server}
+        only="backup"
+        title="Automatic backups"
+        add="Add a time"
+        empty="This server is not backed up automatically."
+        footer={
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p>
+              Keeps <strong>{data.keep === null ? '7 daily and 4 weekly' : `the newest ${data.keep}`}</strong>. Manual backups always stay.
+            </p>
+            <Button small onClick={() => setDialog('limit')}>
+              Change limit
+            </Button>
+          </div>
+        }
+      />
       <Section
         title="Backups"
-        hint="Seven daily and four weekly backups are kept. Logs, crash reports and caches are left out."
+        hint="Logs, crash reports and caches are left out."
         action={
           <Button icon={Archive} disabled={server.job !== null} onClick={() => setDialog('new')}>
             Back up now
@@ -122,7 +171,8 @@ export default function BackupsTab({ server }: { server: Server }) {
         {data.backups.length > 0 && <p className="mt-3 text-sm text-muted">{plural(data.backups.length, 'backup')}</p>}
       </Section>
       {dialog === 'new' && <BackupDialog server={server} onClose={() => setDialog(null)} />}
-      {dialog && dialog !== 'new' && <RestoreDialog server={server} backup={dialog} onClose={() => setDialog(null)} />}
+      {dialog === 'limit' && <LimitDialog server={server} keep={data.keep} onDone={reload} onClose={() => setDialog(null)} />}
+      {dialog && typeof dialog !== 'string' && <RestoreDialog server={server} backup={dialog} onClose={() => setDialog(null)} />}
     </div>
   );
 }

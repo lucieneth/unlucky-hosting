@@ -183,6 +183,9 @@ const MIGRATIONS = [
     PRIMARY KEY (server_id, type)
   ) STRICT;
   `,
+  `
+  ALTER TABLE servers ADD COLUMN backup_keep INTEGER;
+  `,
 ];
 
 export function openDb(file: string): Db {

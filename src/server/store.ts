@@ -25,6 +25,8 @@ export interface ServerRecord {
   backupCheckedAt: number | null;
   backupUnchanged: boolean;
   backupFingerprint: string | null;
+  /** How many automatic backups stay. Null means the usual daily and weekly ones. */
+  backupKeep: number | null;
   createdAt: number;
   /** Turned off because nobody was there. The app watches the port and starts it again when somebody joins. */
   asleep: boolean;
@@ -48,6 +50,7 @@ export const NEW_SERVER = {
   backupCheckedAt: null,
   backupUnchanged: false,
   backupFingerprint: null,
+  backupKeep: null,
   asleep: false,
   sleepAfter: 10,
   sleepWake: 'known',
@@ -79,6 +82,7 @@ const COLUMNS: Record<keyof ServerRecord, string> = {
   backupCheckedAt: 'backup_checked_at',
   backupUnchanged: 'backup_unchanged',
   backupFingerprint: 'backup_fingerprint',
+  backupKeep: 'backup_keep',
   createdAt: 'created_at',
   asleep: 'asleep',
   sleepAfter: 'sleep_after',

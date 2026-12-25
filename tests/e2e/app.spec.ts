@@ -210,6 +210,19 @@ test('a restart at 0:05 with warnings', async () => {
 
 test('a backup of a running server and its restore', async () => {
   await tab('Backups');
+  await expect(page.getByText('every day at 04:00')).toBeVisible();
+  await button('Add a time').click();
+  await page.getByLabel('Time').fill('16:00');
+  await look('backup-time-dialog');
+  await inDialog('Save').click();
+  await expect(page.getByText('every day at 16:00')).toBeVisible();
+  await button('Change limit').click();
+  await dialog().getByLabel('Keep').selectOption('newest');
+  await dialog().getByLabel('Number of backups').fill('5');
+  await look('backup-limit-dialog');
+  await inDialog('Save').click();
+  await expect(page.getByText('the newest 5')).toBeVisible();
+
   await button('Back up now').click();
   await page.getByLabel('Note (optional)').fill('Before the party');
   await inDialog('Back up').click();

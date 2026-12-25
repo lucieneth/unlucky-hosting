@@ -1,5 +1,5 @@
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Schedule, ScheduleBody, Server } from '../../../shared/api.ts';
 import { ConfirmDialog } from '../../components/dialog.tsx';
 import { attempt } from '../../components/toasts.tsx';
@@ -25,12 +25,12 @@ function warningText(minutes: number[]): string {
 
 const toBody = ({ action, command, repeat, warnMinutes, enabled }: Schedule): ScheduleBody => ({ action, command, repeat, warnMinutes, enabled });
 
-function ScheduleDialog({ server, schedule, onDone, onClose }: { server: Server; schedule: Schedule | null; onDone: () => Promise<void>; onClose: () => void }) {
+function ScheduleDialog({ server, schedule, only, onDone, onClose }: { server: Server; schedule: Schedule | null; only?: Schedule['action']; onDone: () => Promise<void>; onClose: () => void }) {
   const old = schedule?.repeat;
-  const [action, setAction] = useState<Schedule['action']>(schedule?.action ?? 'restart');
+  const [action, setAction] = useState<Schedule['action']>(schedule?.action ?? only ?? 'restart');
   const [command, setCommand] = useState(schedule?.command ?? '');
   const [kind, setKind] = useState<Schedule['repeat']['kind']>(old?.kind ?? 'daily');
-  const [time, setTime] = useState(old && old.kind !== 'hours' ? old.time : '05:00');
+  const [time, setTime] = useState(old && old.kind !== 'hours' ? old.time : only === 'backup' ? '04:00' : '05:00');
   const [days, setDays] = useState<number[]>(old?.kind === 'weekly' ? old.days : [1]);
   const [every, setEvery] = useState(old?.kind === 'hours' ? String(old.every) : '6');
   const [warn, setWarn] = useState((schedule?.warnMinutes ?? [5, 1]).join(', '));
@@ -54,19 +54,21 @@ function ScheduleDialog({ server, schedule, onDone, onClose }: { server: Server;
   return (
     <ConfirmDialog title={schedule ? 'Edit schedule' : 'New schedule'} confirm="Save" onConfirm={save} onClose={onClose}>
       <div className="flex flex-col gap-4 text-ink">
-        <Field label="What to do">
-          {(props) => (
-            <Select {...props} value={action} onChange={(event) => setAction(event.target.value as Schedule['action'])}>
-              {Object.entries(ACTIONS)
-                .filter(([id]) => id !== 'check-updates' || addOns(server.software) !== null)
-                .map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-            </Select>
-          )}
-        </Field>
+        {!only && (
+          <Field label="What to do">
+            {(props) => (
+              <Select {...props} value={action} onChange={(event) => setAction(event.target.value as Schedule['action'])}>
+                {Object.entries(ACTIONS)
+                  .filter(([id]) => id !== 'check-updates' || addOns(server.software) !== null)
+                  .map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+              </Select>
+            )}
+          </Field>
+        )}
         {action === 'command' && (
           <Field label="Command">{(props) => <TextInput {...props} className="font-mono" placeholder="say Hello" maxLength={1000} required value={command} onChange={(event) => setCommand(event.target.value)} />}</Field>
         )}
@@ -117,26 +119,32 @@ function ScheduleDialog({ server, schedule, onDone, onClose }: { server: Server;
 }
 
 export default function SchedulesTab({ server }: { server: Server }) {
+  return <ScheduleList server={server} title="Schedules" add="New schedule" empty="Nothing is scheduled." />;
+}
+
+/** All schedules of a server, or `only` those that do one thing. */
+export function ScheduleList({ server, only, title, add, empty, footer }: { server: Server; only?: Schedule['action']; title: string; add: string; empty: string; footer?: ReactNode }) {
   const path = serverPath(server.id, '/schedules');
   const { data, error, reload } = useLoad<Schedule[]>(path, 30_000);
   const [dialog, setDialog] = useState<'new' | Schedule | null>(null);
   const [removing, setRemoving] = useState<Schedule | null>(null);
 
   if (!data) return <LoadState error={error} reload={reload} />;
+  const shown = only ? data.filter((schedule) => schedule.action === only) : data;
   return (
     <Section
-      title="Schedules"
+      title={title}
       action={
         <Button icon={Plus} onClick={() => setDialog('new')}>
-          New schedule
+          {add}
         </Button>
       }
     >
-      {data.length === 0 ? (
-        <p className="text-muted">Nothing is scheduled.</p>
+      {shown.length === 0 ? (
+        <p className="text-muted">{empty}</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {data.map((schedule) => (
+          {shown.map((schedule) => (
             <li key={schedule.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-page/50 p-3">
               <div className="min-w-0 flex-1 basis-64">
                 <p className="font-bold">
@@ -165,7 +173,8 @@ export default function SchedulesTab({ server }: { server: Server }) {
           ))}
         </ul>
       )}
-      {dialog && <ScheduleDialog server={server} schedule={dialog === 'new' ? null : dialog} onDone={reload} onClose={() => setDialog(null)} />}
+      {footer}
+      {dialog && <ScheduleDialog server={server} only={only} schedule={dialog === 'new' ? null : dialog} onDone={reload} onClose={() => setDialog(null)} />}
       {removing && (
         <ConfirmDialog
           title="Delete this schedule?"

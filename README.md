@@ -176,6 +176,8 @@ Backups are made with [restic](https://restic.readthedocs.io/) into one reposito
 
 By default every server is backed up at 4:00 and the last 7 daily and 4 weekly backups are kept. All of it happens in one window so that the hard drives can sleep for the rest of the day.
 
+Every server can have its own times and limit in its **Backups** tab. The limit is either the 7 daily and 4 weekly backups, or a number of the newest ones. With several backups a day choose a number, because the daily rule keeps only the last one of each day. The limit counts automatic backups only. Extra ones are removed after the next automatic backup.
+
 ### Restoring without the application
 
 This works even when the application is gone. Run it on the NAS, or on any computer with restic and a copy of the backup folder.

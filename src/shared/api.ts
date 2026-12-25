@@ -384,8 +384,12 @@ export const BackupStorage = z.object({
   freeBytes: z.number().nullable(),
   measuredAt: timestamp.nullable(),
 });
+/** How many automatic backups of a server stay. Null keeps 7 daily and 4 weekly ones. */
+export const BackupLimit = z.number().int().min(1).max(500).nullable();
+export const BackupLimitBody = z.object({ keep: BackupLimit });
 export const BackupOverview = z.object({
   storage: BackupStorage,
+  keep: BackupLimit,
   lastSuccessAt: timestamp.nullable(),
   lastCheckedAt: timestamp.nullable(),
   unchanged: z.boolean(),
