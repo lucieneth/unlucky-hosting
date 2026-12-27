@@ -19,7 +19,7 @@ sudo mkdir -p /mnt/HDDs/apps/unlucky-hosting-backups
 | `app` | The source code from GitHub |
 | `data` | Database, Java, built versions of the application, caches and temporary files |
 | `servers` | One folder for every Minecraft server |
-| `deploy-key` | The key that may read this private repository |
+| `deploy-key` | The key that may read this repository |
 | `unlucky-hosting-backups` | Backups. The only folder on the hard drives, so that they can sleep |
 
 ## 2. Create the deploy key
@@ -55,7 +55,7 @@ sudo chmod 600 /mnt/SSDs/apps/unlucky-hosting/deploy-key/id_ed25519
 
 1. Open **Apps → Discover Apps → Custom App → Install via YAML**.
 2. Name it `unlucky-hosting` and paste [deploy/truenas-git-compose.yaml](../deploy/truenas-git-compose.yaml).
-3. If Crafty still runs, use other ports for now, see [Moving from Crafty](../README.md#moving-from-crafty).
+3. If Crafty still runs, use other ports for now, see [Moving from Crafty](crafty.md).
 4. Save. The first start downloads and builds the application, which takes a few minutes.
 
 Open the log of the container in **Apps → unlucky-hosting → Workloads → Logs**. When it is ready, it shows a one-time code:
@@ -98,4 +98,4 @@ The image uses the same three folders. Stop the app when nobody plays, make a co
 ## When something goes wrong
 
 - **`Permission denied (publickey)` in the log.** The deploy key is not added on GitHub, or it does not belong to `1000:1000` with mode `600`.
-- **Starting again with an empty backup folder.** Run `cd /data/releases/$(head -n 1 /data/current-release)` first, then the `node` command from [the README](../README.md#starting-again-with-an-empty-backup-folder).
+- **Starting again with an empty backup folder.** Run `cd /data/releases/$(head -n 1 /data/current-release)` first, then the `node` command from [the README](backups.md#starting-again-with-an-empty-backup-folder).
