@@ -113,7 +113,10 @@ describe('sleeping', () => {
     await test.importServer('beta', { port: port + 1 });
     await test.admin('POST', '/servers/alpha/start', {});
     await test.state('alpha', 'running');
-    Object.defineProperty(test.memory, 'availableMb', { get: () => (test.app.services.servers.isUp('alpha') ? 1000 : 16_384) });
+    // Only a little is missing, because on Linux the small memory that the fake server really uses counts.
+    const { servers, store } = test.app.services;
+    const { neededMb } = servers.memory(store.get('beta'));
+    Object.defineProperty(test.memory, 'availableMb', { get: () => (servers.isUp('alpha') ? neededMb - 1 : 16_384) });
     expect((await test.admin('POST', '/servers/beta/start', {})).body).toMatchObject({ error: { code: 'memory' } });
     await waitFor(() => test.app.services.servers.emptyForMs('alpha') !== null, 'the number of players');
     test.clockOffset += 3 * 60_000;
