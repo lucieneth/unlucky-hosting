@@ -306,3 +306,18 @@ test('the OpenAPI file describes every route', async () => {
   const count = Object.values(body.paths as Record<string, object>).reduce((sum, methods) => sum + Object.keys(methods).length, 0);
   expect(count).toBe(app.app.api.routes.length);
 });
+
+test('visitors behind a trusted proxy are counted one by one, and nobody else can pretend an address', async () => {
+  const other = await startTestApp({ trustProxy: '10.0.0.2' });
+  try {
+    const attempt = (i: number, remoteAddress: string, visitor: string) =>
+      other.guest('POST', '/login', { name: `nobody${i}`, password: 'wrong password' }, { remoteAddress, headers: { 'x-forwarded-for': visitor } });
+    for (let i = 0; i < 20; i++) expect((await attempt(i, '10.0.0.2', '203.0.113.5')).status).toBe(401);
+    expect((await attempt(20, '10.0.0.2', '203.0.113.5')).status).toBe(429);
+    expect((await attempt(21, '10.0.0.2', '203.0.113.6')).status).toBe(401);
+    for (let i = 30; i < 50; i++) expect((await attempt(i, '10.0.0.3', `203.0.113.${i}`)).status).toBe(401);
+    expect((await attempt(50, '10.0.0.3', '203.0.113.200')).status).toBe(429);
+  } finally {
+    await other.close();
+  }
+});

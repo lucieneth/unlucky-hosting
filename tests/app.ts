@@ -56,7 +56,7 @@ export interface TestApp {
 export const tokenOf = (answer: Answer) => /uh_session=([^;]+)/.exec(String(answer.headers['set-cookie']))![1]!;
 
 /** The whole application in one process, with the fake server in place of Java. */
-export async function startTestApp(options: { appDir?: string; release?: string; sleep?: boolean } = {}): Promise<TestApp> {
+export async function startTestApp(options: { appDir?: string; release?: string; sleep?: boolean; trustProxy?: string } = {}): Promise<TestApp> {
   const temp = tempDir();
   const firstPort = await reservePorts();
   const config = loadConfig({
@@ -68,6 +68,7 @@ export async function startTestApp(options: { appDir?: string; release?: string;
     HOST: '127.0.0.1',
     PORT: '0',
     TZ: 'Europe/Prague',
+    ...(options.trustProxy ? { TRUST_PROXY: options.trustProxy } : {}),
     ...(options.appDir ? { APP_DIR: options.appDir } : {}),
   });
   for (const dir of [config.dataDir, config.serversDir, config.backupsDir]) mkdirSync(dir, { recursive: true });

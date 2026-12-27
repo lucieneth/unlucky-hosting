@@ -20,7 +20,7 @@ import type { Sleep } from './sleep.ts';
 import type { SoftwareSources } from './software.ts';
 import type { ServerStore } from './store.ts';
 import type { SupervisorClient } from './supervisor-client.ts';
-import type { Updater } from './updates.ts';
+import type { AppUpdates } from './updates.ts';
 
 /** Everything the routes work with. Built once in app.ts. */
 export interface Services {
@@ -48,7 +48,7 @@ export interface Services {
   sleep: Sleep;
   dns: Dns;
   supervisor: SupervisorClient;
-  updater: Updater;
+  updater: AppUpdates;
 }
 
 /** Writes one line to the history of actions. */

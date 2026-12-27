@@ -1,0 +1,29 @@
+# Unlucky Hosting. Start it with: docker compose up -d
+name: unlucky-hosting
+services:
+  unlucky-hosting:
+    image: ghcr.io/lucieneth/unlucky-hosting:latest
+    container_name: unlucky-hosting
+    restart: unless-stopped
+    # Servers save their worlds when the container stops. Do not make this shorter.
+    stop_grace_period: 180s
+    ports:
+      - '30253:30253'
+      # Ports for Minecraft servers. To change them, put MC_PORTS=25600-25620 into a file named .env
+      - '${MC_PORTS:-25565-25587}:${MC_PORTS:-25565-25587}/tcp'
+      - '${MC_PORTS:-25565-25587}:${MC_PORTS:-25565-25587}/udp'
+    environment:
+      MC_PORT_RANGE: '${MC_PORTS:-25565-25587}'
+      # Used for backup times and planned restarts, for example Europe/Prague
+      TZ: '${TZ:-UTC}'
+      # The user that owns the folders below
+      PUID: '${PUID:-1000}'
+      PGID: '${PGID:-1000}'
+      # Only behind a reverse proxy, see the README
+      TRUST_PROXY: '${TRUST_PROXY:-}'
+    volumes:
+      - data:/data
+      - ./servers:/servers
+      - ./backups:/backups
+volumes:
+  data:

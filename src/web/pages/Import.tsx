@@ -167,7 +167,7 @@ function DeletedServers() {
 function Folders({ onPick }: { onPick: (folder: string) => void }) {
   const { data, error, reload } = useLoad<ImportFolder[]>('/import', 10_000);
   return (
-    <Section title="Folders" hint="Copy the folder of your server to the servers folder on the NAS. It shows up here.">
+    <Section title="Folders" hint="Copy the folder of your server to the folder with servers. It shows up here.">
       {!data ? (
         <LoadState error={error} reload={reload} />
       ) : data.length === 0 ? (

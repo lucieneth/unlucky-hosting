@@ -158,7 +158,7 @@ describe('updating the application', () => {
     const next = publish('Change the supervisor', { 'main.js': 'process.exit(3);', 'supervisor.js': '// two' });
     await status();
     const job = await update();
-    expect(job).toMatchObject({ status: 'done', message: expect.stringContaining('Restart the app in TrueNAS') });
+    expect(job).toMatchObject({ status: 'done', message: expect.stringContaining('Restart the container') });
     expect(readCurrentRelease(app.config.dataDir)?.sha).toBe(next);
     expect(app.webRestarts).toBe(1);
     app.app.services.supervisor.info!.release = first;

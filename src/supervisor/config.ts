@@ -19,6 +19,10 @@ export interface AppConfig {
   mcPorts: PortRange;
   timeZone: string;
   socketPath: string;
+  /** Runs from the Docker image, which brings its own version of the application. */
+  isImage: boolean;
+  /** Addresses of reverse proxies that may say who the visitor is, separated by commas. */
+  trustProxy: string | null;
 }
 
 export function parsePortRange(value: string): PortRange {
@@ -54,5 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mcPorts: parsePortRange(env.MC_PORT_RANGE ?? '25565-25587'),
     timeZone: env.TZ && env.TZ !== '' ? env.TZ : 'Europe/Prague',
     socketPath: env.SUPERVISOR_SOCKET ?? socketPathFor(dataDir),
+    isImage: env.UH_IMAGE === '1',
+    trustProxy: env.TRUST_PROXY?.trim() || null,
   };
 }

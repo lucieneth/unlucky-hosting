@@ -20,6 +20,7 @@ import { removeFileStaging } from './file-jobs.ts';
 import { Hangar } from './hangar.ts';
 import { Api, toApiError } from './http.ts';
 import { Importer } from './importer.ts';
+import { ImageUpdates } from './image-updates.ts';
 import { Installer } from './installer.ts';
 import { JavaManager } from './java.ts';
 import { Jobs } from './jobs.ts';
@@ -152,7 +153,7 @@ export function createServices(config: AppConfig, options: AppOptions = {}): Ser
     sleep,
     dns,
     supervisor,
-    updater: new Updater({ config, running: release, db, dbFile: DB_FILE, kv, jobs, supervisor, log }),
+    updater: config.isImage ? new ImageUpdates(kv, log) : new Updater({ config, running: release, db, dbFile: DB_FILE, kv, jobs, supervisor, log }),
   };
 }
 
@@ -164,7 +165,7 @@ function pick<K extends keyof AppOptions>(options: AppOptions, ...keys: K[]): { 
 export async function createApp(config: AppConfig, options: AppOptions = {}): Promise<App> {
   const services = createServices(config, options);
   const { log } = services;
-  const fastify = Fastify({ bodyLimit: JSON_LIMIT_BYTES, forceCloseConnections: true, routerOptions: { maxParamLength: 300 } });
+  const fastify = Fastify({ bodyLimit: JSON_LIMIT_BYTES, forceCloseConnections: true, trustProxy: config.trustProxy ?? false, routerOptions: { maxParamLength: 300 } });
 
   fastify.addHook('onRequest', async (_request, reply) => {
     reply.headers(HEADERS);

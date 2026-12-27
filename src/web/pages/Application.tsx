@@ -31,6 +31,7 @@ export default function ApplicationPage() {
   const jobId = started ?? data?.job?.id ?? null;
   const progress = jobId ? (jobs.get(jobId)?.message ?? data?.job?.message ?? 'Starting') : null;
   const current = data?.current ?? null;
+  const show = (version: string | null) => (data?.image ? (version ?? 'unknown') : short(version));
 
   useEffect(() => {
     if (!jobId) return;
@@ -66,43 +67,49 @@ export default function ApplicationPage() {
         <LoadState error={error} reload={reload} />
       ) : (
         <div className="flex flex-col gap-4">
-          {data.supervisorOutdated && <Notice kind="info">Part of the last update waits for a restart of the app in TrueNAS. Nothing is broken, do it when no one is playing. All servers stop and start again.</Notice>}
+          {data.supervisorOutdated && <Notice kind="info">Part of the last update waits for a restart of the container. Nothing is broken, do it when no one is playing. All servers stop and start again.</Notice>}
           {problem && <Notice kind="bad">{problem}</Notice>}
           {(data.error ?? check.error) && <Notice kind="bad">{data.error ?? check.error}</Notice>}
-          <Section title={data.available ? 'A new version is ready' : 'Version'} action={data.supported ? checkButton : undefined}>
+          <Section title={data.available ? 'A new version is ready' : 'Version'} action={data.supported || data.image ? checkButton : undefined}>
             <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[max-content_1fr]">
               <dt className="text-muted">Running now</dt>
-              <dd className="font-mono">{short(data.current)}</dd>
+              <dd className="font-mono">{show(data.current)}</dd>
               {data.available && (
                 <>
                   <dt className="text-muted">Available</dt>
-                  <dd className="font-mono">{short(data.available)}</dd>
+                  <dd className="font-mono">{show(data.available)}</dd>
                 </>
               )}
               <dt className="text-muted">Last check</dt>
               <dd>{data.checkedAt ? formatDate(data.checkedAt) : 'Not yet'}</dd>
               {system.data && (
                 <>
-                  <dt className="text-muted">Memory of the NAS</dt>
+                  <dt className="text-muted">Memory of this machine</dt>
                   <dd>
                     {formatMemory(system.data.memoryAvailableMb)} free of {formatMemory(system.data.memoryTotalMb)}
                   </dd>
                 </>
               )}
             </dl>
-            {!data.supported && <p className="mt-3 text-muted">This copy was started by hand, so it can't update itself.</p>}
+            {!data.supported && !data.image && <p className="mt-3 text-muted">This copy was started by hand, so it can't update itself.</p>}
             {data.available && (
               <>
                 <h3 className="mt-5 mb-2 font-bold">What changes</h3>
                 <ul className="flex flex-col gap-1.5">
                   {data.changes.map((change) => (
                     <li key={change.sha} className="grid gap-x-3 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
-                      <span className="font-mono text-sm text-muted">{short(change.sha)}</span>
+                      <span className="font-mono text-sm text-muted">{show(change.sha)}</span>
                       <span className="break-words">{change.summary}</span>
                     </li>
                   ))}
                 </ul>
-                {progress === null && (
+                {data.image && (
+                  <p className="mt-5 text-muted">
+                    To update, download the new image and start the container again, for example with <code className="font-mono">docker compose pull</code> and{' '}
+                    <code className="font-mono">docker compose up -d</code>. All servers save their worlds and stop, and those that were running start again.
+                  </p>
+                )}
+                {data.supported && progress === null && (
                   <div className="mt-5">
                     <Button look="main" icon={CloudDownload} onClick={() => setAsking(true)}>
                       Update

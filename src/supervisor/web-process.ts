@@ -14,8 +14,11 @@ export class WebProcess {
   private quickExits = 0;
   private readonly dataDir: string;
   private readonly log: (message: string) => void;
+  /** In the Docker image, versions left in the data folder by an installation from git do not count. */
+  private readonly isImage: boolean;
 
-  constructor(dataDir: string, log: (message: string) => void) {
+  constructor(dataDir: string, log: (message: string) => void, isImage = false) {
+    this.isImage = isImage;
     this.dataDir = dataDir;
     this.log = log;
   }
@@ -76,7 +79,7 @@ export class WebProcess {
   }
 
   private entry(): string {
-    const release = readCurrentRelease(this.dataDir);
+    const release = this.isImage ? null : readCurrentRelease(this.dataDir);
     if (release) {
       const file = path.join(releaseDir(this.dataDir, release.sha), 'dist', 'server', 'main.js');
       if (existsSync(file)) return file;
@@ -87,7 +90,7 @@ export class WebProcess {
 
   /** A freshly installed version that cannot stay up is swapped for the one before it. */
   private fallBack(): void {
-    const release = readCurrentRelease(this.dataDir);
+    const release = this.isImage ? null : readCurrentRelease(this.dataDir);
     if (!release?.previous || !existsSync(releaseDir(this.dataDir, release.previous))) return;
     this.log(`Version ${release.sha.slice(0, 7)} keeps failing. Going back to ${release.previous.slice(0, 7)}.`);
     writeCurrentRelease(this.dataDir, { sha: release.previous, previous: null });

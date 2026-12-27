@@ -503,7 +503,10 @@ export const SystemInfo = z.object({
 });
 export const Change = z.object({ sha: z.string(), summary: z.string(), at: timestamp });
 export const UpdateStatus = z.object({
+  /** It can replace itself. Otherwise it can only say that there is a newer version. */
   supported: z.boolean(),
+  /** Runs from the Docker image, so versions are numbers and not commits. */
+  image: z.boolean(),
   current: z.string().nullable(),
   available: z.string().nullable(),
   changes: z.array(Change),

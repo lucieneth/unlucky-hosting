@@ -9,7 +9,7 @@ const log = (message: string) => console.log(`${new Date().toISOString()} [super
 
 const config = loadConfig();
 const release = runningRelease(config.dataDir, path.dirname(fileURLToPath(import.meta.url)));
-const web = new WebProcess(config.dataDir, log);
+const web = new WebProcess(config.dataDir, log, config.isImage);
 const restartDelayMs = Number(process.env.UH_RESTART_DELAY_MS);
 const supervisor = new Supervisor({
   config,

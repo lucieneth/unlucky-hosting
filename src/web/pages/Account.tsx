@@ -1,6 +1,7 @@
 import { LogOut } from 'lucide-react';
 import { useRef } from 'react';
 import type { Device } from '../../shared/api.ts';
+import { SOURCE_URL } from '../../shared/source.ts';
 import { attempt, toast } from '../components/toasts.tsx';
 import { Button, Chip, Field, LoadState, Notice, PageTitle, Section, TextInput } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
@@ -85,6 +86,12 @@ export function AccountPage() {
           <PasswordForm onDone={devices.reload} />
         </Section>
       </div>
+      <p className="mt-6 text-sm text-muted">
+        Unlucky Hosting is free software under the AGPL-3.0 license.{' '}
+        <a href={SOURCE_URL} target="_blank" rel="noreferrer" className="font-semibold underline hover:text-ink">
+          Source code
+        </a>
+      </p>
     </>
   );
 }

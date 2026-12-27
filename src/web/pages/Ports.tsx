@@ -103,7 +103,7 @@ export default function PortsPage() {
               {entry.message}
             </Notice>
           ))}
-          <Section title={`${data.min} to ${data.max}`} hint="Only these ports can be reached from outside. The range is set in TrueNAS, the README says how to change it.">
+          <Section title={`${data.min} to ${data.max}`} hint="Only these ports can be reached from outside. The range is set in the compose file, the README says how to change it.">
             <table className="w-full text-left">
               <thead className="text-sm text-muted">
                 <tr>

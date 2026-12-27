@@ -2,9 +2,10 @@
 
 A simple manager for Minecraft Java servers on a home server. Every server is a card with one main button. Friends get an account that can control only their own server.
 
-It runs in one container on TrueNAS, without a custom image, without the Docker socket and without special rights.
+It runs in one Docker container on Linux, Windows, macOS or TrueNAS, without the Docker socket and without special rights.
 
-- [Install on TrueNAS](#install-on-truenas)
+- [Install](#install): [Linux](#docker-on-linux), [Windows and macOS](#windows-and-macos), [TrueNAS](#truenas)
+- [Access from outside](#access-from-outside)
 - [Moving from Crafty](#moving-from-crafty)
 - [Updating](#updating)
 - [Sleeping servers](#sleeping-servers)
@@ -14,73 +15,65 @@ It runs in one container on TrueNAS, without a custom image, without the Docker 
 - [When something goes wrong](#when-something-goes-wrong)
 - [Development](#development)
 
-## Install on TrueNAS
+## Install
 
-Run the commands in **System → Shell**. They expect the pools `SSDs` and `HDDs`. When yours have other names, change them here and in the compose file.
+You need Docker and at least 4 GB of memory. The image works on 64-bit Intel, AMD and ARM processors. Java and the server software are downloaded by the application when they are needed.
 
-### 1. Create the folders
-
-```sh
-sudo mkdir -p /mnt/SSDs/apps/unlucky-hosting/app
-sudo mkdir -p /mnt/SSDs/apps/unlucky-hosting/data
-sudo mkdir -p /mnt/SSDs/apps/unlucky-hosting/servers
-sudo mkdir -p /mnt/SSDs/apps/unlucky-hosting/deploy-key
-sudo mkdir -p /mnt/HDDs/apps/unlucky-hosting-backups
-```
-
-| Folder | What is in it |
-| --- | --- |
-| `app` | The source code from GitHub |
-| `data` | Database, Java, built versions of the application, caches and temporary files |
-| `servers` | One folder for every Minecraft server |
-| `deploy-key` | The key that may read this private repository |
-| `unlucky-hosting-backups` | Backups. The only folder on the hard drives, so that they can sleep |
-
-### 2. Create the deploy key
+### Docker on Linux
 
 ```sh
-cd /mnt/SSDs/apps/unlucky-hosting/deploy-key
-sudo ssh-keygen -t ed25519 -N '' -C unlucky-hosting -f id_ed25519
-ssh-keyscan -t ed25519 github.com | sudo tee known_hosts
-ssh-keygen -lf known_hosts
+mkdir unlucky-hosting && cd unlucky-hosting
+curl -fO https://raw.githubusercontent.com/lucieneth/unlucky-hosting/main/compose.yaml
+docker compose up -d
+docker compose logs
 ```
 
-The last command has to print `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`. It is [the fingerprint GitHub publishes](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints). If it differs, stop here.
-
-Print the public half of the key:
-
-```sh
-sudo cat id_ed25519.pub
-```
-
-Add it on GitHub in the repository under **Settings → Deploy keys → Add deploy key**. Leave **Allow write access** off.
-
-### 3. Set the owner
-
-The container runs as user `1000:1000`, so everything has to belong to it. SSH refuses a key that others can read.
-
-```sh
-sudo chown -R 1000:1000 /mnt/SSDs/apps/unlucky-hosting /mnt/HDDs/apps/unlucky-hosting-backups
-sudo chmod 700 /mnt/SSDs/apps/unlucky-hosting/deploy-key
-sudo chmod 600 /mnt/SSDs/apps/unlucky-hosting/deploy-key/id_ed25519
-```
-
-### 4. Start the application
-
-1. Open **Apps → Discover Apps → Custom App → Install via YAML**.
-2. Name it `unlucky-hosting` and paste [deploy/truenas-compose.yaml](deploy/truenas-compose.yaml).
-3. If Crafty still runs, use other ports for now, see [Moving from Crafty](#moving-from-crafty).
-4. Save. The first start downloads and builds the application, which takes a few minutes.
-
-Open the log of the container in **Apps → unlucky-hosting → Workloads → Logs**. When it is ready, it shows a one-time code:
+The log shows a one-time code:
 
 ```text
 [web] No account exists yet. Open the application and create the first admin with this one-time code:
 ```
 
-Open `http://<address of the NAS>:30253`, enter the code and create your account. A restart prints a new code until the first account exists.
+Open `http://<address of the machine>:30253`, enter the code and create your account. A restart prints a new code until the first account exists.
 
-The application speaks plain HTTP and is meant for the local network and Tailscale. Do not forward port `30253` on the router.
+| Where | What is in it |
+| --- | --- |
+| `servers` | One folder for every Minecraft server |
+| `backups` | Backups. Best on another disk, change the path in the compose file |
+| volume `data` | Database, Java, caches and temporary files. Keep it a volume, not a folder of Windows or macOS |
+
+Settings go into a file named `.env` next to `compose.yaml`. All of them are optional:
+
+```sh
+TZ=Europe/Prague
+MC_PORTS=25565-25587
+# The user that owns the folders, see the command `id`
+PUID=1000
+PGID=1000
+```
+
+### Windows and macOS
+
+Install [Docker Desktop](https://docs.docker.com/desktop/) and start it. Download [compose.yaml](compose.yaml) into an empty folder, open a terminal in that folder and run `docker compose up -d`, then `docker compose logs` for the one-time code. The application is at http://localhost:30253. Servers run only while Docker Desktop runs and the computer is awake.
+
+### TrueNAS
+
+1. Open **Apps → Discover Apps → Custom App → Install via YAML**.
+2. Name it `unlucky-hosting` and paste [deploy/truenas-compose.yaml](deploy/truenas-compose.yaml). Replace `POOL` with the name of your pool.
+3. Save. The one-time code is in **Apps → unlucky-hosting → Workloads → Logs**.
+
+In the rest of this page, `docker compose` commands stand for the buttons of the app in TrueNAS.
+
+### Access from outside
+
+The application speaks plain HTTP and is meant for the local network and a VPN such as Tailscale. Do not forward port `30253` on the router. Players only need the ports of the Minecraft servers.
+
+If you want to open it to the internet, put a reverse proxy with HTTPS in front of it, for example Caddy, Nginx or Traefik. The proxy has to:
+
+- pass on the original `Host` header and WebSocket connections,
+- set `X-Forwarded-Proto` and `X-Forwarded-For`.
+
+Then set `TRUST_PROXY` to the address of the proxy as the application sees it, for example `TRUST_PROXY=172.18.0.5`. Several addresses and ranges are separated by commas. Without it all visitors look like one, and a few wrong passwords from a stranger would lock the sign-in for everybody. Never list addresses that visitors can have themselves, because they could then pretend to be anybody.
 
 ## Moving from Crafty
 
@@ -88,7 +81,7 @@ Crafty and this application cannot use the same ports at the same time. Try the 
 
 **Try it first**
 
-1. In the compose file use a different range in all three places, for example `25600-25622`: twice in `ports` and once in `MC_PORT_RANGE`.
+1. Use other [ports](#ports), for example `25600-25622`.
 2. Stop one server in Crafty and copy its folder, see the command below. Start it in Crafty again.
 3. In the application choose **New server → Import existing folder**. It recognizes the software, version, Java and port. Check the memory, because Crafty often keeps it only in its own database.
 4. Start it, stop it, make a backup and restore it.
@@ -100,12 +93,12 @@ Crafty and this application cannot use the same ports at the same time. Try the 
 3. Delete the trial copy in the application. Copy every server folder again, so that you have the latest worlds:
 
    ```sh
-   sudo cp -a "/path/to/crafty/servers/<id of the server>" /mnt/SSDs/apps/unlucky-hosting/servers/SMP
-   sudo chown -R 1000:1000 /mnt/SSDs/apps/unlucky-hosting/servers/SMP
+   sudo cp -a "/path/to/crafty/servers/<id of the server>" servers/SMP
+   sudo chown -R 1000:1000 servers/SMP
    ```
 
    The name of the folder stays with the server and is part of its address in the application. Use letters, digits, dots, dashes and underscores.
-4. Change the ports in the compose file back to `25565-25587` in all three places and save.
+4. Change the ports back to `25565-25587`.
 5. Import the folders one by one. Start with the servers whose port has to stay the same because of DNS. When a port is already taken, the import offers a free one.
 6. Add the planned restarts in the **Schedules** tab of each server. Players are warned 5 minutes and 1 minute before.
 7. Create accounts for your friends in **Settings → Users**.
@@ -124,26 +117,16 @@ When your domain is in Cloudflare, the application can keep the DNS records of t
 
 ## Updating
 
-**Settings → Application** shows the current version, the new one and what changed. **Update** builds the new version next to the current one, tries it out and only then switches. Minecraft servers keep running. If the new version does not build or start, the current one stays.
-
-A restart of the container starts the last confirmed version. It never updates by itself.
-
-Sometimes the page says that the rest of the update waits for a restart of the container. That happens when the part that watches over the servers changed. Restart the app in TrueNAS when nobody plays. Servers save their worlds, stop, and the ones that were running start again.
-
-**Going back to the previous version.** The file `current-release` has the current version on the first line and the previous one on the second. Swap them and restart the app:
+**Settings → Application** says when a new version is out. Download it when nobody plays, because all servers save their worlds, stop, and the ones that were running start again:
 
 ```sh
-cd /mnt/SSDs/apps/unlucky-hosting/data
-sudo sh -c '(sed -n 2p current-release; sed -n 1p current-release) > current-release.new'
-sudo chown 1000:1000 current-release.new
-sudo mv current-release.new current-release
+docker compose pull
+docker compose up -d
 ```
 
-**A newer Node.js.** After changing `image` in the compose file to another major version, delete the built versions, because they contain parts made for the old one. The next start builds the current version again:
+In TrueNAS use **Update** or **Pull image** of the app.
 
-```sh
-sudo rm -r /mnt/SSDs/apps/unlucky-hosting/data/releases
-```
+To stay on one version, write it in the compose file instead of `latest`, for example `ghcr.io/lucieneth/unlucky-hosting:0.1.0`. The same way you can go back to the previous version. Make a copy of the `data` volume before a bigger jump.
 
 ## Sleeping servers
 
@@ -172,7 +155,7 @@ Deleted files do not go to a trash. Only a backup can bring them back.
 
 ## Backups
 
-Backups are made with [restic](https://restic.readthedocs.io/) into one repository in `/mnt/HDDs/apps/unlucky-hosting-backups`. It has no password, so losing the database of the application never means losing the backups. Anyone who can read that folder can read the worlds and the database of the application, which has names, permissions, history and hashed passwords in it.
+Backups are made with [restic](https://restic.readthedocs.io/) into one repository in the folder `backups`. It has no password, so losing the database of the application never means losing the backups. Anyone who can read that folder can read the worlds and the database of the application, which has names, permissions, history and hashed passwords in it.
 
 By default every server is backed up at 4:00 and the last 7 daily and 4 weekly backups are kept. All of it happens in one window so that the hard drives can sleep for the rest of the day.
 
@@ -182,91 +165,85 @@ The application backs up its own database in the same window: accounts, permissi
 
 ### Restoring without the application
 
-This works even when the application is gone. Run it on the NAS, or on any computer with restic and a copy of the backup folder.
+This works even when the application is gone. Run it in the folder with `compose.yaml`, or on any computer with a copy of the backup folder. In TrueNAS go to the folder of the app first and add `sudo`.
 
 List the backups. The column **Tags** shows the server and the reason:
 
 ```sh
-sudo docker run --rm --user 1000:1000 \
-  -v /mnt/HDDs/apps/unlucky-hosting-backups:/backups:ro \
+docker run --rm --user 1000:1000 \
+  -v "$PWD/backups:/backups:ro" \
   restic/restic:0.20.0 --insecure-no-password --no-lock --no-cache -r /backups snapshots
 ```
 
 Restore one into a new empty folder. Replace `SNAPSHOT` with the ID from the list, or with `latest --tag server:SMP` for the newest backup of the server `SMP`:
 
 ```sh
-sudo mkdir -p /mnt/SSDs/apps/unlucky-hosting/servers/SMP-restored
-sudo chown 1000:1000 /mnt/SSDs/apps/unlucky-hosting/servers/SMP-restored
-sudo docker run --rm --user 1000:1000 \
-  -v /mnt/HDDs/apps/unlucky-hosting-backups:/backups:ro \
-  -v /mnt/SSDs/apps/unlucky-hosting/servers/SMP-restored:/restored \
-  restic/restic:0.20.0 --insecure-no-password --no-lock --no-cache -r /backups restore SNAPSHOT --target /restored
+docker run --rm --user 1000:1000 \
+  -v "$PWD/backups:/backups:ro" -v "$PWD/servers:/servers" \
+  restic/restic:0.20.0 --insecure-no-password --no-lock --no-cache -r /backups restore SNAPSHOT --target /servers/SMP-restored
 ```
 
 The folder is complete, with the server software and its libraries. Import it with **New server → Import existing folder**, or start it with Java directly.
 
 ### Restoring the application itself
 
-This brings back accounts, permissions, schedules, ports and settings, for example after the SSD was replaced.
+This brings back accounts, permissions, schedules, ports and settings, for example after a disk was replaced.
 
-1. When the application is gone, install it again by [the steps above](#install-on-truenas) up to its first start. An account is not needed.
+1. When the application is gone, install it again by [the steps above](#install) up to its first start. An account is not needed.
 2. Restore the folders of the servers as described above, each under its old name.
-3. **Stop** the app in TrueNAS and wait until it is stopped.
-4. Restore the newest copy of the database and put it in place of the current one. The current one stays in the folder `old-database`:
+3. Stop the application with `docker compose stop` and wait until it is stopped.
+4. Restore the newest copy of the database and put it in place of the current one. The current one stays in the folder `old-database`. In TrueNAS write the path of the folder `data` instead of `unlucky-hosting_data`:
 
 ```sh
-cd /mnt/SSDs/apps/unlucky-hosting/data
-sudo mkdir restored-database old-database
-sudo chown 1000:1000 restored-database
-sudo docker run --rm --user 1000:1000 \
-  -v /mnt/HDDs/apps/unlucky-hosting-backups:/backups:ro \
-  -v /mnt/SSDs/apps/unlucky-hosting/data/restored-database:/restored \
-  restic/restic:0.20.0 --insecure-no-password --no-lock --no-cache -r /backups restore latest --tag app:database --target /restored
-sudo test -s restored-database/db.sqlite \
-  && sudo find . -maxdepth 1 -name 'db.sqlite*' -exec mv {} old-database/ \; \
-  && sudo mv restored-database/db.sqlite db.sqlite
+docker run --rm --user 1000:1000 \
+  -v "$PWD/backups:/backups:ro" -v unlucky-hosting_data:/data \
+  restic/restic:0.20.0 --insecure-no-password --no-lock --no-cache -r /backups restore latest --tag app:database --target /data/restored-database
+docker run --rm --user 1000:1000 -v unlucky-hosting_data:/data -w /data --entrypoint sh restic/restic:0.20.0 -c \
+  'test -s restored-database/db.sqlite && mkdir old-database && find . -maxdepth 1 -name "db.sqlite*" -exec mv {} old-database/ \; && mv restored-database/db.sqlite db.sqlite'
 ```
 
-5. Start the app and sign in with your old password. Everybody has to sign in again.
+5. Run `docker compose start` and sign in with your old password. Everybody has to sign in again.
 6. If you use Cloudflare, enter the token again in **Settings → Addresses → Replace token**.
 
-When everything works, delete `old-database` and `restored-database`.
+When everything works, the folders `old-database` and `restored-database` in `data` can be deleted.
 
 ### Removing old manual backups
 
 Manual backups and the final backups of deleted servers are never removed automatically. Remove one with its ID from the list. Do it outside the backup window:
 
 ```sh
-sudo docker run --rm --user 1000:1000 \
-  -v /mnt/HDDs/apps/unlucky-hosting-backups:/backups \
+docker run --rm --user 1000:1000 \
+  -v "$PWD/backups:/backups" \
   restic/restic:0.20.0 --insecure-no-password --no-cache -r /backups forget SNAPSHOT --prune
 ```
 
 ### Starting again with an empty backup folder
 
-When the backup folder is suddenly empty, the application refuses to use it. Most of the time it means that the disk is not connected. If you really want to start again, for example after replacing the disk, open **Apps → unlucky-hosting → Workloads → Shell** and run:
+When the backup folder is suddenly empty, the application refuses to use it. Most of the time it means that the disk is not connected. If you really want to start again, for example after replacing the disk, run this. In TrueNAS open **Workloads → Shell** and run only the part from `node`:
 
 ```sh
-cd /data/releases/$(head -n 1 /data/current-release)
-node -e "require('better-sqlite3')('/data/db.sqlite').prepare('DELETE FROM kv WHERE key = ?').run('backupRepository')"
+docker compose exec --user 1000:1000 unlucky-hosting \
+  node -e "require('better-sqlite3')('/data/db.sqlite').prepare('DELETE FROM kv WHERE key = ?').run('backupRepository')"
 ```
 
 The next backup creates a new repository.
 
 ## Ports
 
-Only ports listed in the compose file can be reached from outside. To change the range, edit the app in TrueNAS and set the same range in all three places: `ports` for TCP, `ports` for UDP and `MC_PORT_RANGE`. Both sides of the mapping have to be equal, for example `'25565-25587:25565-25587/tcp'`.
+Only ports listed in the compose file can be reached from outside. To change the range, write for example `MC_PORTS=25600-25622` into the file `.env` and run `docker compose up -d`.
 
-**Settings → Ports** shows which ports are taken and by whom. A port used by another application on the NAS can be blocked there, so that no server gets it.
+In TrueNAS edit the app and set the same range in all three places: `ports` for TCP, `ports` for UDP and `MC_PORT_RANGE`. Both sides of the mapping have to be equal, for example `'25565-25587:25565-25587/tcp'`.
+
+**Settings → Ports** shows which ports are taken and by whom. A port used by another application on the machine can be blocked there, so that no server gets it.
 
 ## When something goes wrong
 
-- **The application does not open.** Look at the log in **Apps → unlucky-hosting → Workloads → Logs**.
-- **`Permission denied (publickey)` in the log.** The deploy key is not added on GitHub, or it does not belong to `1000:1000` with mode `600`.
+- **The application does not open.** Look at the log with `docker compose logs`, in TrueNAS in **Workloads → Logs**.
+- **The log says that a folder cannot be written to.** Give it to the user from the message with `sudo chown -R 1000:1000 servers backups`, or set `PUID` and `PGID` to its owner.
 - **You forgot the password of an admin.** Another admin can create a new invite link in **Settings → Users**.
 - **A backup failed.** The card of the server says so. The reason is in the **Backups** tab.
 
-When the app stops, every server gets up to 180 seconds to save its world. Keep `stop_grace_period` in the compose file. Shutting down the whole NAS can allow less time, so stop the app first when you plan to turn the NAS off.
+When the app stops, every server gets up to 180 seconds to save its world. Keep `stop_grace_period` in the compose file. Shutting down the whole machine can allow less time, so stop the application first when you plan to turn it off.
 
 ## Development
 
@@ -294,7 +271,7 @@ src/
   server/       API, permissions, schedules, backups, downloads
   web/          The React application
   shared/       Types and zod schemas
-deploy/         Compose file and start script for TrueNAS
+deploy/         Start script of the image and files for TrueNAS
 tests/
   fake-server/  The stand-in for a Minecraft server
 ```
@@ -305,3 +282,15 @@ Two rules keep updates safe:
 
 - Raise `PROTOCOL_VERSION` whenever the supervisor and the web process would no longer understand each other.
 - Only add tables and columns to the database. After a failed update the previous version runs with the newer database.
+
+**Releasing a version.** Raise `version` in `package.json`, merge it into `main` and push a tag with the same number, for example `v0.2.0`. GitHub then runs the tests, publishes the image for both processors and creates the release that the application tells people about.
+
+Running from git with updates by a button is described in [docs/truenas-git.md](docs/truenas-git.md).
+
+## License
+
+[AGPL-3.0](LICENSE). You may use, change and share it. Whoever lets others use a changed version, even only over the network, has to offer them its source code: point `SOURCE_URL` in `src/shared/source.ts` to it.
+
+---
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. By starting a Minecraft server you agree to the [Minecraft EULA](https://www.minecraft.net/eula).

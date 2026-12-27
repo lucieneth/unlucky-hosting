@@ -2,6 +2,7 @@
   "name": "unlucky-hosting",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "A simple, good-looking manager for Minecraft Java servers on a home server.",
   "engines": {

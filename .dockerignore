@@ -1,0 +1,10 @@
+*
+!deploy/docker-entrypoint.sh
+!index.html
+!LICENSE
+!package.json
+!package-lock.json
+!public
+!src
+!tsconfig*.json
+!vite.config.ts

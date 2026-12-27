@@ -1,12 +1,10 @@
 # TrueNAS → Apps → Discover Apps → Custom App → Install via YAML
-# The README has the steps that come first: folders and the deploy key.
+# Replace POOL with the name of your pool. Missing folders are created by themselves.
 services:
   unlucky-hosting:
-    image: node:24-bookworm
+    image: ghcr.io/lucieneth/unlucky-hosting:latest
+    container_name: unlucky-hosting
     restart: unless-stopped
-    init: true
-    user: '1000:1000'
-    working_dir: /app
     # Servers save their worlds when the app stops. Do not make this shorter.
     stop_grace_period: 180s
     ports:
@@ -14,26 +12,15 @@ services:
       - '25565-25587:25565-25587/tcp'
       - '25565-25587:25565-25587/udp'
     environment:
-      REPO_URL: git@github.com:lucieneth/unlucky-hosting.git
-      BRANCH: main
-      GIT_SSH_COMMAND: ssh -i /deploy-key/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/deploy-key/known_hosts
-      HOME: /data/home
-      PORT: '30253'
       # Has to match the range in ports
       MC_PORT_RANGE: '25565-25587'
-      TZ: Europe/Prague
+      # Used for backup times and planned restarts, for example Europe/Prague
+      TZ: 'UTC'
+      # The user that owns the folders below
+      PUID: '1000'
+      PGID: '1000'
     volumes:
-      - /mnt/SSDs/apps/unlucky-hosting/app:/app
-      - /mnt/SSDs/apps/unlucky-hosting/data:/data
-      - /mnt/SSDs/apps/unlucky-hosting/servers:/servers
-      - /mnt/SSDs/apps/unlucky-hosting/deploy-key:/deploy-key:ro
-      - /mnt/HDDs/apps/unlucky-hosting-backups:/backups
-    entrypoint: ['/bin/sh', '-c']
-    command:
-      - |
-        set -e
-        mkdir -p "$$HOME"
-        if [ ! -d /app/.git ]; then
-          git clone --branch "$$BRANCH" "$$REPO_URL" /app
-        fi
-        exec sh deploy/truenas-start.sh
+      - /mnt/POOL/apps/unlucky-hosting/data:/data
+      - /mnt/POOL/apps/unlucky-hosting/servers:/servers
+      # Best on another disk than the servers
+      - /mnt/POOL/apps/unlucky-hosting/backups:/backups

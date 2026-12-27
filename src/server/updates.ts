@@ -34,8 +34,15 @@ export interface UpdaterDeps {
   log: (message: string) => void;
 }
 
+export interface AppUpdates {
+  status(): UpdateStatus;
+  freshStatus(): Promise<UpdateStatus>;
+  check(): Promise<UpdateStatus>;
+  start(onReady: (sha: string) => void): Job;
+}
+
 /** Updates this application from its own git repository. */
-export class Updater {
+export class Updater implements AppUpdates {
   private readonly deps: UpdaterDeps;
   private checking: Promise<UpdateStatus> | null = null;
 
@@ -56,6 +63,7 @@ export class Updater {
     return {
       ...found,
       supported: this.supported,
+      image: false,
       current: running,
       available: isNews ? found.available : null,
       changes: isNews ? found.changes : [],
@@ -121,7 +129,7 @@ export class Updater {
     let restart = false;
     const job = jobs.start({ serverId: null, kind: JOB_KIND, title: 'Updating the application' }, async (handle) => {
       restart = await this.install(handle, available, onReady);
-      return restart ? undefined : 'The new version is ready. Restart the app in TrueNAS to finish the update.';
+      return restart ? undefined : 'The new version is ready. Restart the container to finish the update.';
     });
     void jobs.finished(job.id).then(
       async () => {
@@ -143,7 +151,7 @@ export class Updater {
       dir = await buildRelease({ appDir: config.appDir, dataDir: config.dataDir, sha, onStep: (message) => job.update(message) });
     } catch (error) {
       log(`Building version ${short} failed: ${errorMessage(error)}`);
-      throw new ApiError(500, 'update-failed', `Version ${short} could not be built, so nothing changed. The log of the app in TrueNAS says why.`);
+      throw new ApiError(500, 'update-failed', `Version ${short} could not be built, so nothing changed. The container log says why.`);
     }
     job.update('Trying it out');
     let result: 'works' | 'needs-restart';
@@ -153,7 +161,7 @@ export class Updater {
       log(`Trying version ${short} failed: ${errorMessage(error)}`);
       // Built again next time, in case the build itself was the problem.
       rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-      throw new ApiError(500, 'update-failed', `Version ${short} did not start properly, so nothing changed. The log of the app in TrueNAS says why.`);
+      throw new ApiError(500, 'update-failed', `Version ${short} did not start properly, so nothing changed. The container log says why.`);
     }
     await this.waitForOthers(job);
     try {

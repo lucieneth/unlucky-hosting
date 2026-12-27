@@ -1,0 +1,36 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the compose files
+        run: for file in compose.yaml deploy/truenas-compose.yaml deploy/truenas-git-compose.yaml; do docker compose -f "$file" config --quiet; done
+      - run: docker build -t unlucky-hosting:check .
+      - name: Start it with empty folders
+        run: |
+          docker run -d --name check -v "$PWD/try/data:/data" -v "$PWD/try/servers:/servers" -v "$PWD/try/backups:/backups" unlucky-hosting:check
+          for i in $(seq 30); do
+            docker exec check node -e "fetch('http://127.0.0.1:30253/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && exit 0
+            sleep 1
+          done
+          docker logs check
+          exit 1
