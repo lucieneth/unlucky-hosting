@@ -85,6 +85,7 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
   private readonly pingMs: number;
   private ports: Ports | null = null;
   private keeper: PortKeeper | null = null;
+  private closed = false;
 
   constructor(options: Options) {
     super();
@@ -112,6 +113,7 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
   }
 
   close(): void {
+    this.closed = true;
     for (const live of this.live.values()) if (live.timer) clearTimeout(live.timer);
     this.live.clear();
   }
@@ -208,6 +210,7 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
   }
 
   private follow(status: ServerProcessStatus): void {
+    if (this.closed) return;
     const live = this.live.get(status.id);
     if (!isUp(status.state)) {
       if (live?.timer) clearTimeout(live.timer);
@@ -232,6 +235,8 @@ export class Servers extends EventEmitter<{ changed: []; measured: [id: string] 
     if (!status || !isUp(status.state)) return;
     const before = JSON.stringify([live.online, live.max, live.answered, live.sample, live.memoryUsedMb]);
     live.memoryUsedMb = await live.history.sample(status.pid);
+    // The server may have stopped, or the application may have closed its database, in the meantime.
+    if (this.live.get(id) !== live) return;
     const port = this.store.gamePort(id);
     if (status.state === 'running' && port !== null) {
       try {

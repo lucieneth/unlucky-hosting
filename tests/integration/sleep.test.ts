@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pingServer } from '../../src/server/ping.ts';
+import { ProcessHistory } from '../../src/server/resources.ts';
 import { startTestApp, type TestApp } from '../app.ts';
 import { waitFor } from '../helpers.ts';
 import { join, type JoinResult } from '../player.ts';
@@ -124,5 +125,26 @@ describe('sleeping', () => {
     expect(await test.job(jobId)).toMatchObject({ status: 'done' });
     await test.state('beta', 'running');
     expect((await server()).state).toBe('sleeping');
+  });
+});
+
+describe('closing the application', () => {
+  it('leaves the database alone when a measurement ends after it', async () => {
+    if ((await server()).processState !== 'running') await test.admin('POST', '/servers/alpha/start', {});
+    await test.state('alpha', 'running');
+    let finish!: (memoryMb: number | null) => void;
+    const sample = vi.spyOn(ProcessHistory.prototype, 'sample').mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    try {
+      await waitFor(() => sample.mock.calls.length > 0, 'a measurement');
+      const { store } = test.app.services;
+      await test.app.close();
+      const ports = vi.spyOn(store, 'gamePort');
+      finish(null);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(ports).not.toHaveBeenCalled();
+    } finally {
+      sample.mockRestore();
+      await test.startWeb();
+    }
   });
 });
